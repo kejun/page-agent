@@ -1,0 +1,85 @@
+# Ant Design click compatibility
+
+[Per-scenario results](results.csv) · [Targeting checks for disabled and replaced dropdown rows](../bench-dropdown/README.md)
+
+This benchmark runs the built Chrome extension content script against real Ant Design components in headless Chromium. It tests the execution layer given a known target. A group of components can share one scenario, and different targets in the same widget count as separate scenarios. Compare individual rows before interpreting a percentage as a property of a component.
+
+## Recorded build
+
+The [tested revision](https://github.com/kejun/page-agent/commit/65452063e9fa4529aae0eb8dfe810b4a5323e6a6) used React 18.3.1 and Chromium 155.0.8059.79. The content script SHA-256 was `1861002f2a8daba54fb166d2123258998be74578c7fbee1f01a8c04a23d1cd12`. Each row in the CSV is one version and scenario, run once in each of three modes. The counts below include individual targets as well as multi-step flows. Each mode column counts successful positive scenarios. The last column counts negative scenarios that stayed inert in all three modes.
+
+| Ant Design | Export names | Positive | Mouse | Normal | Fast | Protected |
+| ---------- | ------------ | -------- | ----- | ------ | ---- | --------- |
+| 4.24.16    | 65           | 100      | 100   | 80     | 83   | 4         |
+| 5.27.6     | 71           | 106      | 106   | 86     | 88   | 4         |
+| 6.7.4      | 74           | 107      | 107   | 86     | 90   | 4         |
+| All        | 76           | 313      | 313   | 252    | 261  | 12        |
+
+All names among the tested UMD exports are represented except `theme`, `version`, `default` and `unstableSetRender`. The combined export count is deduplicated. It includes composition tests for layout and providers. Rates reflect this specific mixture of tests, including different click surfaces for the same outcome. The three versions together cover 114 distinct scenario IDs in 325 version-specific cases and 975 trials. Fast clicks passed 9 more positive cases, with no lost passes. Of the remaining 52 fast-mode failures, 22 targets lacked an index, 18 were transparent, 10 hit separate nested actions and 2 failed the readiness check.
+
+- Both extension modes opened a Modal from a Dropdown and used its action in all versions. The nested short-label route, both submenu triggers, and modal confirm, cancel and close also passed. A separate check refused disabled and replaced dropdown rows in all 12 extension trials outside this CSV.
+- The Dropdown → Modal → Collapse → copy sequence succeeded through the copy control in all six extension runs. Targeting only the nested icon lacked an independent index in all six. In v4 and v5 the inner edit icon worked when its control hit the nested-action guard. In v6 the outer edit button worked, and the page-number link worked when its enclosing list item failed.
+- Both extension modes rejected direct clicks on transparent native checkbox and radio inputs. Text labels in groups worked. The table's empty checkbox label and the Transfer checkbox hit a nested-control guard. Blindly clicking a parent would lose this protection.
+- Clicking the drawer close button and the explicit actions in messages and notifications worked. The drawer mask, message body and notification body lacked indexes. A missing index applies to the requested surface only.
+- In normal mode, all six single-date and range scenarios lost input focus before the next press and failed. Fast mode passed all six. The separate 15-trial [focus experiment](#focus-diagnostic) converted those six failures, the v4 InputNumber step and the v6 TreeSelect expansion into passes. The v6 time confirmation still failed. In v4 and v5 the desired time rows lacked indexes.
+- The [input transition](../../packages/page-controller/src/actions.ts) and [nested target guard](../../packages/page-controller/src/dropdown.ts) are the first places to investigate. Preserve the disabled, covered and replaced-target checks when changing either.
+
+## Reproduce
+
+Use Node 24, npm 11 and a local Chromium executable. Keep the fixture dependencies outside the repository. The following commands run from the repository root.
+
+```sh
+npm ci
+PAGE_AGENT_STANDALONE=1 npm run build:ext
+BENCH="$(mktemp -d)"
+export CHROMIUM_PATH=/usr/bin/chromium
+for version in 4.24.16 5.27.6 6.7.4; do
+  npm install --prefix "$BENCH/$version" --no-save --package-lock=false --ignore-scripts \
+    react@18.3.1 react-dom@18.3.1 "antd@$version" dayjs@1.11.23 moment@2.31.0 playwright@1.62.1
+  export ANTD_DEPS="$BENCH/$version/node_modules" NODE_PATH="$BENCH/$version/node_modules"
+  TRACE=1 node scripts/bench-antd/matrix.mjs > "$BENCH/$version.jsonl" || echo "Review $version"
+done
+node scripts/bench-antd/report.mjs "$BENCH"/*.jsonl > "$BENCH/results.csv"
+```
+
+The runner exits nonzero for any failed trial, including known gaps. Diagnostic output and version info go to stderr. JSONL on stdout contains the result for each attempt. The report rejects duplicate or unpaired runs, fixture exceptions, experiments and failed mouse references. Check the version totals to detect truncated suites. The CSV omits HTML, observed page text and event payloads.
+
+Pass an unpacked extension directory as the first argument to test another build. Use a regular expression in `CASE` to select scenarios, comma-separated module names in `SUITES`, or a subset of `MODES=pointer,normal,fast`. For example, with the dependencies set for a single version:
+
+```sh
+CASE='^(dropdown-modal|dropdown-nested-action|modal-copy-.*)$' TRACE=1 node scripts/bench-antd/matrix.mjs
+for caseName in disabled replaced; do
+  CASE="$caseName" DROPDOWN_DEPS="$ANTD_DEPS" node scripts/bench-dropdown/dropdown.mjs
+done
+```
+
+## What is measured
+
+- Each trial starts with a new document at a locally intercepted test URL, a 1100 × 820 viewport and bundled React/Ant Design assets. External requests are blocked. Components keep their default motion. The harness waits for stable geometry and hit testing, then checks callbacks or visible state with a bounded wait. A successful API response alone never passes a positive trial.
+- The mouse uses Chromium pointer input. The normal and fast paths use the same compiled content script and a mock Chrome message bridge in a separate JavaScript world. The fast flag changes click timing. It has no effect on hover. Each step requests a fresh observation and supplies its snapshot token with the action.
+- For deterministic targeting, a test-only observer temporarily records the controller's element-to-index mappings during observation. It restores the map method before activation. An index must exist in both the controller response and the formatted observation. The script never creates indexes, directly clicks the DOM, or guesses a nearby index. Explicit `via` fields describe a specific proxy, such as an indexed menu item around a short label. When a wrapper and icon have separate cases, missing an icon index is a failure for that path even if its wrapper succeeds.
+- Positive cases check a precise sequence of component events, a DOM assertion, or both. A label can produce two browser click events and only one selection change. The callback contract is what matters. Negative cases require no business activation. Both extension modes must also omit or reject the target and dispatch no press or click to it. Loading and disabled buttons, a blocking Spin and a modal covering a button are counted separately.
+- The copy scenarios check a fake clipboard sink for a specific sample string and one copy callback. No clipboard permission is exercised. The upload test only removes an in-memory item. Layout and provider scenarios exercise actions inside those containers. Avatar and Badge actions use explicit button semantics. Hover-only checks are included in the interaction totals.
+- These fixtures isolate component compatibility from model planning, index selection by a model, Jev, workflow replay, browser permissions, the side panel and site-specific behavior. They do not cover drag gestures, native dialogs, keyboard-only flows, every component prop, custom CSS or every browser/React combination. No live service or credential is needed.
+
+## Reading the CSV
+
+| Outcome                                 | Meaning                                                                                                              |
+| --------------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
+| pass                                    | The expected interaction completed.                                                                                  |
+| inert                                   | The protected action did not fire. Extension rows distinguish missing indexes from an explicit refusal.              |
+| unindexed                               | The requested element had no usable index in that observation. A different surface of the same component may work.   |
+| not-ready                               | A required target failed the geometry or hit-test precondition within the wait. No click was attempted on that step. |
+| transparent                             | The hit target or an ancestor stayed transparent.                                                                    |
+| nested-control                          | The hit landed on a different actionable descendant.                                                                 |
+| not-visible                             | An indexed target was no longer visible by the time the controller checked it.                                       |
+| no-effect / wrong-result / extra-events | Dispatch did not produce the required outcome or event count.                                                        |
+
+## Focus diagnostic
+
+The optional probe suppresses explicit calls to `blur()` on the currently focused input **only in the disposable extension world**. It does not affect the application world or the extension build. It records a cumulative `held` count on dispatched actions. Its rows carry an experiment marker and are excluded from reporting. This is a causal check for premature focus loss. Suppressing blur globally in production could prevent validation or keep unrelated popups open.
+
+```sh
+CASE='^(input-number-increment|date-picker-day|date-picker-range|tree-select-leaf|time-picker-confirm)$' \
+  MODES=normal HOLD_INPUT_BLUR=1 TRACE=1 node scripts/bench-antd/matrix.mjs
+```
