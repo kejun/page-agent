@@ -55,7 +55,12 @@ export async function waitFor(seconds: number): Promise<void> {
  * @param x - x coordinate in the element's document viewport
  * @param y - y coordinate in the element's document viewport
  */
-export async function movePointerToElement(element: HTMLElement, x: number, y: number) {
+export async function movePointerToElement(
+	element: HTMLElement,
+	x: number,
+	y: number,
+	fastClicks = false
+): Promise<void> {
 	const offset = getIframeOffset(element)
 
 	window.dispatchEvent(
@@ -64,7 +69,7 @@ export async function movePointerToElement(element: HTMLElement, x: number, y: n
 		})
 	)
 
-	await waitFor(0.3)
+	if (!fastClicks) await waitFor(0.3)
 }
 
 export async function clickPointer() {

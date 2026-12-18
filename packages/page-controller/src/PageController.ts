@@ -26,6 +26,8 @@ import { isAnchorElement } from './utils'
 export interface PageControllerConfig extends dom.DomConfig {
 	/** Enable visual mask overlay during operations (default: false) */
 	enableMask?: boolean
+	/** Skip fixed click delays and require a live, unobstructed target. Caller handles page readiness. */
+	fastClicks?: boolean
 }
 
 /**
@@ -241,12 +243,12 @@ export class PageController extends EventTarget {
 	/**
 	 * Click element by index
 	 */
-	async clickElement(index: number): Promise<ActionResult> {
+	async clickElement(index: number, fastClicks = this.config.fastClicks): Promise<ActionResult> {
 		try {
 			this.assertIndexed()
 			const element = getElementByIndex(this.selectorMap, index)
 			const elemText = this.elementTextMap.get(index)
-			await clickElement(element)
+			await clickElement(element, fastClicks)
 
 			// Handle links that open in new tabs
 			if (isAnchorElement(element) && element.target === '_blank') {
@@ -271,12 +273,16 @@ export class PageController extends EventTarget {
 	/**
 	 * Input text into element by index
 	 */
-	async inputText(index: number, text: string): Promise<ActionResult> {
+	async inputText(
+		index: number,
+		text: string,
+		fastClicks = this.config.fastClicks
+	): Promise<ActionResult> {
 		try {
 			this.assertIndexed()
 			const element = getElementByIndex(this.selectorMap, index)
 			const elemText = this.elementTextMap.get(index)
-			await inputTextElement(element, text)
+			await inputTextElement(element, text, fastClicks)
 
 			return {
 				success: true,

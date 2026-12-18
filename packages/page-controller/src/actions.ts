@@ -54,6 +54,41 @@ function blurLastClickedElement() {
 	}
 }
 
+/** Check the actual click point, including any containing same-origin frames. */
+function checkedHit(element: Element, x: number, y: number): Element {
+	const doc = element.ownerDocument
+	if (!element.isConnected || !doc.defaultView) throw new Error('Click target is detached')
+	if (element.matches(':disabled') || element.closest('[inert], [aria-disabled="true"]')) {
+		throw new Error('Click target is disabled')
+	}
+	const rect = element.getBoundingClientRect()
+	if (
+		rect.width <= 0 ||
+		rect.height <= 0 ||
+		!element.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })
+	) {
+		throw new Error('Click target is not visible')
+	}
+
+	let hit = doc.elementFromPoint(x, y)
+	// document.elementFromPoint returns the host for a target inside an open shadow root.
+	while (hit?.shadowRoot && !element.contains(hit)) {
+		const inner = hit.shadowRoot.elementFromPoint(x, y)
+		if (inner === hit) break
+		hit = inner
+	}
+	if (!hit || !element.contains(hit)) {
+		throw new Error('Click target is covered or outside the viewport')
+	}
+
+	const frame = doc.defaultView.frameElement
+	if (frame) {
+		const bounds = frame.getBoundingClientRect()
+		checkedHit(frame, bounds.left + frame.clientLeft + x, bounds.top + frame.clientTop + y)
+	}
+	return hit
+}
+
 /**
  * Simulate a full click following W3C Pointer Events + UI Events spec order:
  * pointerover/enter → mouseover/enter → pointerdown → mousedown → [focus] →
@@ -61,10 +96,10 @@ function blurLastClickedElement() {
  *
  * @private Internal method, subject to change at any time.
  */
-export async function clickElement(element: HTMLElement) {
+export async function clickElement(element: HTMLElement, fastClicks = false): Promise<void> {
 	blurLastClickedElement()
 
-	lastClickedElement = element
+	if (!fastClicks) lastClickedElement = element
 
 	await scrollIntoViewIfNeeded(element)
 	const frame = element.ownerDocument.defaultView?.frameElement
@@ -74,8 +109,20 @@ export async function clickElement(element: HTMLElement) {
 	const x = rect.left + rect.width / 2
 	const y = rect.top + rect.height / 2
 
-	await movePointerToElement(element, x, y)
+	await movePointerToElement(element, x, y, fastClicks)
 	await clickPointer()
+
+	if (fastClicks) {
+		await enablePassThrough()
+		try {
+			const hit = checkedHit(element, x, y)
+			lastClickedElement = element
+			dispatchClick(element, hit, x, y, true)
+		} finally {
+			await disablePassThrough()
+		}
+		return
+	}
 
 	await waitFor(0.1)
 
@@ -87,6 +134,17 @@ export async function clickElement(element: HTMLElement) {
 	await enablePassThrough()
 	const hitTarget = doc.elementFromPoint(x, y)
 	await disablePassThrough()
+	dispatchClick(element, hitTarget, x, y, false)
+	await waitFor(0.2)
+}
+
+function dispatchClick(
+	element: HTMLElement,
+	hitTarget: Element | null,
+	x: number,
+	y: number,
+	fastClicks: boolean
+): void {
 	const target =
 		hitTarget instanceof HTMLElement && element.contains(hitTarget) ? hitTarget : element
 
@@ -105,6 +163,11 @@ export async function clickElement(element: HTMLElement) {
 	target.dispatchEvent(new MouseEvent('mouseover', mouseOpts))
 	target.dispatchEvent(new MouseEvent('mouseenter', { ...mouseOpts, bubbles: false }))
 
+	// Hover and focus handlers can open an overlay or replace the indexed node.
+	if (fastClicks && checkedHit(element, x, y) !== hitTarget) {
+		throw new Error('Click target changed on hover')
+	}
+
 	// Press
 	target.dispatchEvent(new PointerEvent('pointerdown', pointerOpts))
 	target.dispatchEvent(new MouseEvent('mousedown', mouseOpts))
@@ -120,21 +183,36 @@ export async function clickElement(element: HTMLElement) {
 
 	// Click — activation behavior (navigation, form submit, etc.) triggers
 	// via bubbling from target up to the interactive ancestor.
+	if (fastClicks && checkedHit(element, x, y) !== hitTarget) {
+		throw new Error('Click target changed before activation')
+	}
 	target.click()
-
-	await waitFor(0.2)
 }
 
 /**
  * @private Internal method, subject to change at any time.
  */
-export async function inputTextElement(element: HTMLElement, text: string) {
+export async function inputTextElement(
+	element: HTMLElement,
+	text: string,
+	fastClicks = false
+): Promise<void> {
 	const isContentEditable = element.isContentEditable
 	if (!isInputElement(element) && !isTextAreaElement(element) && !isContentEditable) {
 		throw new Error('Element is not an input, textarea, or contenteditable')
 	}
 
-	await clickElement(element)
+	await clickElement(element, fastClicks)
+	if (fastClicks) {
+		// Clicking an input can open a dialog or replace the field before the write.
+		await enablePassThrough()
+		try {
+			const rect = element.getBoundingClientRect()
+			checkedHit(element, rect.left + rect.width / 2, rect.top + rect.height / 2)
+		} finally {
+			await disablePassThrough()
+		}
+	}
 
 	if (isContentEditable) {
 		// Contenteditable support (partial)
