@@ -5,6 +5,7 @@ import { ConfigPanel } from '@/components/ConfigPanel'
 import { HistoryDetail } from '@/components/HistoryDetail'
 import { HistoryList } from '@/components/HistoryList'
 import { ParallelPanel } from '@/components/ParallelPanel'
+import { WorkflowOptions, WorkflowResults, useWorkflow } from '@/components/Workflow'
 import { ActivityCard, EventCard } from '@/components/cards'
 import { EmptyState, Logo, MotionOverlay, StatusDot } from '@/components/misc'
 import { Button } from '@/components/ui/button'
@@ -32,6 +33,7 @@ export default function App() {
 	const textareaRef = useRef<HTMLTextAreaElement>(null)
 
 	const { status, history, activity, currentTask, config, execute, stop, configure } = useAgent()
+	const workflow = useWorkflow(config)
 
 	// Persist session when task finishes
 	const prevStatusRef = useRef(status)
@@ -61,16 +63,17 @@ export default function App() {
 	const runTask = useCallback(
 		(task: string) => {
 			const normalizedTask = task.trim()
-			if (!normalizedTask || status === 'running') return
+			if (!normalizedTask || status === 'running' || workflow.active) return
 
 			setInputValue('')
 			setView({ name: 'chat' })
 
+			if (workflow.start(normalizedTask)) return
 			execute(normalizedTask).catch((error) => {
 				console.error('[SidePanel] Failed to execute task:', error)
 			})
 		},
-		[execute, status]
+		[execute, status, workflow]
 	)
 
 	const handleSubmit = useCallback(
@@ -82,9 +85,10 @@ export default function App() {
 	)
 
 	const handleStop = useCallback(() => {
+		if (workflow.active) return workflow.stop()
 		console.log('[SidePanel] Stopping task...')
 		stop()
-	}, [stop])
+	}, [stop, workflow])
 
 	const handleKeyDown = (e: React.KeyboardEvent) => {
 		if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
@@ -134,12 +138,12 @@ export default function App() {
 
 	// --- Chat view ---
 
-	const isRunning = status === 'running'
+	const isRunning = status === 'running' || workflow.active
 	const showEmptyState = !currentTask && history.length === 0 && !isRunning
 
 	return (
 		<div className="relative flex flex-col h-screen bg-background">
-			<MotionOverlay active={isRunning} />
+			<MotionOverlay active={status === 'running'} />
 			{/* Header */}
 			<header className="flex items-center justify-between border-b px-3 py-2">
 				<div className="flex items-center gap-2">
@@ -147,7 +151,17 @@ export default function App() {
 					<span className="text-sm font-medium">Page Agent Ext</span>
 				</div>
 				<div className="flex items-center gap-1">
-					<StatusDot status={status} />
+					<StatusDot
+						status={
+							workflow.active
+								? 'running'
+								: workflow.progress?.phase === 'completed'
+									? 'completed'
+									: workflow.progress
+										? 'idle'
+										: status
+						}
+					/>
 					<Button
 						variant="ghost"
 						size="sm"
@@ -161,6 +175,7 @@ export default function App() {
 					<Button
 						variant="ghost"
 						size="icon-sm"
+						disabled={workflow.active}
 						onClick={() => setView({ name: 'history' })}
 						className="cursor-pointer"
 						aria-label="History"
@@ -171,6 +186,7 @@ export default function App() {
 					<Button
 						variant="ghost"
 						size="icon-sm"
+						disabled={workflow.active}
 						onClick={() => setView({ name: 'config' })}
 						className="cursor-pointer"
 						aria-label="Settings"
@@ -183,31 +199,42 @@ export default function App() {
 
 			{/* Content */}
 			<main className="flex-1 overflow-hidden flex flex-col">
-				{/* Current task */}
-				{currentTask && (
-					<div className="border-b px-3 py-2 bg-muted/30">
-						<div className="text-[10px] text-muted-foreground uppercase tracking-wide">Task</div>
-						<div className="text-xs font-medium truncate" title={currentTask}>
-							{currentTask}
-						</div>
+				{workflow.progress ? (
+					<div className="flex-1 overflow-y-auto p-4">
+						<WorkflowResults progress={workflow.progress} />
 					</div>
+				) : (
+					<>
+						{/* Current task */}
+						{currentTask && (
+							<div className="border-b px-3 py-2 bg-muted/30">
+								<div className="text-[10px] text-muted-foreground uppercase tracking-wide">
+									Task
+								</div>
+								<div className="text-xs font-medium truncate" title={currentTask}>
+									{currentTask}
+								</div>
+							</div>
+						)}
+
+						{/* History */}
+						<div ref={historyRef} className="flex-1 overflow-y-auto p-3 space-y-2">
+							{showEmptyState && <EmptyState />}
+
+							{history.map((event, index) => (
+								<EventCard key={index} event={event} />
+							))}
+
+							{/* Activity indicator at bottom */}
+							{activity && <ActivityCard activity={activity} />}
+						</div>
+					</>
 				)}
-
-				{/* History */}
-				<div ref={historyRef} className="flex-1 overflow-y-auto p-3 space-y-2">
-					{showEmptyState && <EmptyState />}
-
-					{history.map((event, index) => (
-						<EventCard key={index} event={event} />
-					))}
-
-					{/* Activity indicator at bottom */}
-					{activity && <ActivityCard activity={activity} />}
-				</div>
 			</main>
 
 			{/* Input */}
 			<footer className="border-t p-3">
+				<WorkflowOptions workflow={workflow} disabled={isRunning} />
 				<InputGroup className="relative rounded-lg">
 					<InputGroupTextarea
 						ref={textareaRef}

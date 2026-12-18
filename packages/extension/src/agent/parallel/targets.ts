@@ -8,9 +8,13 @@ export interface Preview extends Candidate {
 	href?: string
 }
 
+export type TargetHint = Omit<Preview, 'id'>
+type TargetMode = 'find' | 'open' | 'expand'
+
 export type PageCommand =
-	| { action: 'read'; query: string }
-	| { action: 'find'; goal: string; semantic: boolean }
+	| { action: 'read'; query: string; waitForText?: true }
+	| { action: 'find'; goal: string; semantic: boolean; mode?: TargetMode; hint?: TargetHint }
+	| { action: 'expand'; id: string }
 	| { action: 'reveal'; id: string }
 	| { action: 'verify'; id: string }
 export type PageRequest = {
@@ -20,12 +24,17 @@ export type PageRequest = {
 } & PageCommand
 export type PageReply =
 	| { kind: 'text'; text: string; truncated: boolean }
-	| { kind: 'preview'; target: Preview }
+	| { kind: 'preview'; target: Preview; viaHint?: boolean }
+	| { kind: 'expanded' }
 	| { kind: 'choices'; candidates: Candidate[] }
 	| { kind: 'verified'; href: string }
 	| { kind: 'error'; message: string }
 
-const selector = 'a[href],button,[role="button"],[role="tab"],[role="heading"],h1,h2,h3,h4,h5,h6'
+const selectors: Record<TargetMode, string> = {
+	find: 'a[href],button,[role="button"],[role="tab"],[role="heading"],h1,h2,h3,h4,h5,h6',
+	open: 'a[href]',
+	expand: 'details > summary',
+}
 const clean = (text: string) => text.replace(/\s+/g, ' ').trim()
 const fold = (text: string) => clean(text).toLowerCase()
 const failure = (message: string): PageReply => ({ kind: 'error', message })
@@ -37,6 +46,13 @@ export function navigable(url: string): boolean {
 	} catch {
 		return false
 	}
+}
+
+const NO_TEXT = 'No readable text.'
+const NO_MATCH = 'No literal match in scanned text.'
+
+function missingText(reply: PageReply): boolean {
+	return reply.kind === 'error' && (reply.message === NO_TEXT || reply.message === NO_MATCH)
 }
 
 // Read text nodes only. Do not serialize HTML, form values or link destinations.
@@ -74,9 +90,9 @@ function excerpt(query: string): PageReply {
 		}
 	}
 	const source = chunks.join(' ')
-	if (!source) return failure('No readable text.')
+	if (!source) return failure(NO_TEXT)
 	const index = source.toLowerCase().indexOf(fold(query))
-	if (index < 0) return failure('No literal match in scanned text.')
+	if (index < 0) return failure(NO_MATCH)
 	const start = Math.max(0, Math.min(index - 320, source.length - excerptLimit))
 	return {
 		kind: 'text',
@@ -85,10 +101,24 @@ function excerpt(query: string): PageReply {
 	}
 }
 
-function describe(node: HTMLElement): Omit<Preview, 'id'> | undefined {
+function disclosure(node: HTMLElement): HTMLDetailsElement | undefined {
+	const details = node.parentElement
+	if (
+		!(details instanceof HTMLDetailsElement) ||
+		details.querySelector(':scope > summary') !== node ||
+		node.querySelector(
+			'a,area,button,summary,details,label,iframe,embed,object,audio[controls],video[controls],[tabindex],[role],[onclick]'
+		)
+	)
+		return
+	return details
+}
+
+function describe(node: HTMLElement, mode: TargetMode): TargetHint | undefined {
 	if (
 		!node.isConnected ||
-		!node.matches(selector) ||
+		node.ownerDocument !== document ||
+		!node.matches(selectors[mode]) ||
 		node.querySelector('textarea,input,select,[contenteditable],[role="textbox"]') ||
 		node.closest(
 			'[hidden],[inert],[aria-hidden="true"],[aria-disabled="true"],:disabled,[contenteditable]:not([contenteditable="false"])'
@@ -99,10 +129,13 @@ function describe(node: HTMLElement): Omit<Preview, 'id'> | undefined {
 		return
 	const label = clean(node.getAttribute('aria-label') || node.innerText || '')
 	if (!label || label.length > 80) return
+	if (mode === 'expand') return disclosure(node) ? { label, role: 'summary' } : undefined
 	if (node instanceof HTMLAnchorElement) {
 		const href = !node.hasAttribute('download') && navigable(node.href) ? node.href : undefined
+		if (mode === 'open' && !href) return
 		return { label, role: 'link', href }
 	}
+	if (mode === 'open') return
 	const role = node.getAttribute('role')
 	return {
 		label,
@@ -111,6 +144,8 @@ function describe(node: HTMLElement): Omit<Preview, 'id'> | undefined {
 }
 
 interface Entry {
+	mode: TargetMode
+	details?: WeakRef<HTMLDetailsElement>
 	node: WeakRef<HTMLElement>
 	preview: Preview
 }
@@ -123,35 +158,54 @@ export function createTargetSession(): (request: PageRequest) => PageReply {
 	let validUntil = 0
 	let reviewed: string | undefined
 
-	function reveal(node: HTMLElement, target: Preview): PageReply {
+	function reveal(node: HTMLElement, target: Preview, viaHint = false): PageReply {
 		reviewed = target.id
 		node.scrollIntoView({ block: 'center', inline: 'nearest', behavior: 'instant' })
 		node.animate?.([{ outline: '3px solid #6366f1' }, { outline: '3px solid transparent' }], 1800)
-		return { kind: 'preview', target }
+		return { kind: 'preview', target, ...(viaHint && { viaHint: true }) }
 	}
 
-	function find(goal: string, semantic: boolean): PageReply {
+	function find({
+		goal,
+		semantic,
+		mode = 'find',
+		hint,
+	}: Extract<PageCommand, { action: 'find' }>): PageReply {
 		entries.clear()
 		reviewed = undefined
 		url = location.href
 		validUntil = Date.now() + 60_000
 		const needle = fold(goal)
 		if (!needle) return failure('Enter a goal.')
-		const byLabel = new Map<string, { node: HTMLElement; target: Omit<Preview, 'id'> } | null>()
-		const nodes = document.querySelectorAll<HTMLElement>(selector)
+		const hintKey = hint && fold(hint.label)
+		const byLabel = new Map<string, { node: HTMLElement; target: TargetHint } | null>()
+		const nodes = document.querySelectorAll<HTMLElement>(selectors[mode])
 		// Do not treat a partial scan as evidence that a label is unique.
 		if (nodes.length > 1500) return failure('Too many controls to check safely.')
 		for (const node of nodes) {
-			const target = describe(node)
+			const target = describe(node, mode)
 			if (!target) continue
 			const key = fold(target.label)
-			if (key !== needle && !semantic) continue
+			if (key !== needle && key !== hintKey && !semantic) continue
 			byLabel.set(key, byLabel.has(key) ? null : { node, target })
 		}
 		const exact = byLabel.get(needle)
 		if (exact === null) return failure('Multiple controls match this label.')
+		// Always prefer a fresh exact match. A trace only identifies a candidate
+		// if its label is still unique and its original attributes still match.
+		const prior = hintKey ? byLabel.get(hintKey) : undefined
+		const match =
+			exact ??
+			(hint &&
+			prior &&
+			prior.target.label === hint.label &&
+			prior.target.role === hint.role &&
+			(hint.href === undefined || prior.target.href === hint.href)
+				? prior
+				: undefined)
+		if (!match && !semantic) return failure('No exact label match.')
 		const candidates: Candidate[] = []
-		const items = exact ? [exact] : [...byLabel.values()].filter((item) => item !== null)
+		const items = match ? [match] : [...byLabel.values()].filter((item) => item !== null)
 		// Keep relevant controls beyond the first screen in a bounded semantic shortlist.
 		if (items.length > 16) {
 			const words = [...new Intl.Segmenter(undefined, { granularity: 'word' }).segment(needle)]
@@ -170,18 +224,24 @@ export function createTargetSession(): (request: PageRequest) => PageReply {
 			items.sort((a, b) => scored.get(b)! - scored.get(a)!)
 		}
 		for (const item of items) {
-			if (!exact && /(?:https?:\/\/|www\.|\S+@\S+)/i.test(item.target.label)) continue
+			if (!match && /(?:https?:\/\/|www\.|\S+@\S+)/i.test(item.target.label)) continue
 			// randomUUID is unavailable on plain HTTP origins.
 			const id = crypto.getRandomValues(new Uint32Array(4)).join('-')
 			const preview = { ...item.target, id }
-			entries.set(id, { node: new WeakRef(item.node), preview })
-			if (exact) return reveal(item.node, preview)
+			const details = mode === 'expand' ? disclosure(item.node) : undefined
+			entries.set(id, {
+				mode,
+				node: new WeakRef(item.node),
+				preview,
+				details: details && new WeakRef(details),
+			})
+			if (match) return reveal(item.node, preview, !exact)
 			candidates.push({ id, label: preview.label })
 			if (candidates.length === 16) break
 		}
 		return candidates.length
 			? { kind: 'choices', candidates }
-			: failure(semantic ? 'No unique labels available.' : 'No exact label match.')
+			: failure('No unique labels available.')
 	}
 
 	return (request: PageRequest): PageReply => {
@@ -193,14 +253,16 @@ export function createTargetSession(): (request: PageRequest) => PageReply {
 		)
 			return failure('Tab changed or request expired. Refresh and retry.')
 		if (request.action === 'read') return excerpt(request.query)
-		if (request.action === 'find') return find(request.goal, request.semantic)
+		if (request.action === 'find') return find(request)
 		const entry = entries.get(request.id)
 		const node = entry?.node.deref()
-		const target = node && describe(node)
+		const target = entry && node && describe(node, entry.mode)
+		const details = entry?.details?.deref()
 		if (
 			!entry ||
 			!target ||
 			!node ||
+			(entry.mode === 'expand' && (!details || node.parentElement !== details)) ||
 			url !== location.href ||
 			Date.now() >= validUntil ||
 			target.label !== entry.preview.label ||
@@ -210,6 +272,21 @@ export function createTargetSession(): (request: PageRequest) => PageReply {
 			return failure('Target changed or expired. Find it again.')
 		}
 		if (request.action === 'reveal' && !reviewed) return reveal(node, entry.preview)
+		if (
+			request.action === 'expand' &&
+			reviewed === request.id &&
+			entry.mode === 'expand' &&
+			details
+		) {
+			// Use the native disclosure state. Never dispatch a click or toggle a
+			// disclosure back to closed if it was already open.
+			entries.clear()
+			reviewed = undefined
+			if (!details.open) details.open = true
+			if (!details.open || node.parentElement !== details || !describe(node, entry.mode))
+				return failure('Could not verify the expanded section.')
+			return { kind: 'expanded' }
+		}
 		if (request.action === 'verify' && reviewed === request.id && target.href) {
 			entries.clear()
 			reviewed = undefined
@@ -217,6 +294,56 @@ export function createTargetSession(): (request: PageRequest) => PageReply {
 		}
 		return failure('No reviewed link available.')
 	}
+}
+
+// Retry only a read that missed. Navigation, invalid requests and action
+// commands never enter this observer. Reserve time to deliver the IPC reply.
+function waitForText(
+	request: Extract<PageRequest, { action: 'read' }>,
+	handle: (request: PageRequest) => PageReply,
+	sendResponse: (result: PageReply) => void,
+	initial: PageReply
+): void {
+	const duration = Math.min(1_000, request.expiresAt - Date.now() - 50)
+	if (duration <= 0) return sendResponse(initial)
+	let settled = false
+	let debounce: number | undefined
+	const observer = new MutationObserver(() => {
+		if (settled) return
+		window.clearTimeout(debounce)
+		debounce = window.setTimeout(() => check(false), 30)
+	})
+	function finish(result: PageReply): void {
+		if (settled) return
+		settled = true
+		observer.disconnect()
+		window.clearTimeout(deadline)
+		window.clearTimeout(debounce)
+		window.removeEventListener('pagehide', onHide)
+		sendResponse(result)
+	}
+	function onHide(): void {
+		finish(failure('Tab changed while waiting for text.'))
+	}
+	function check(final: boolean): void {
+		if (settled) return
+		let result: PageReply
+		try {
+			result = handle(request)
+		} catch {
+			result = failure('Could not inspect this page.')
+		}
+		if (final || !missingText(result)) finish(result)
+	}
+	observer.observe(document, {
+		subtree: true,
+		childList: true,
+		characterData: true,
+		attributes: true,
+		attributeFilter: ['class', 'style', 'hidden', 'open', 'inert', 'aria-hidden'],
+	})
+	window.addEventListener('pagehide', onHide, { once: true })
+	const deadline = window.setTimeout(() => check(true), duration)
 }
 
 export function initParallelTargets(): void {
@@ -230,7 +357,12 @@ export function initParallelTargets(): void {
 		)
 			return
 		try {
-			sendResponse(handle(message))
+			const result = handle(message)
+			if (message.action === 'read' && message.waitForText === true && missingText(result)) {
+				waitForText(message, handle, sendResponse, result)
+				return true
+			}
+			sendResponse(result)
 		} catch {
 			sendResponse(failure('Could not inspect this page.'))
 		}

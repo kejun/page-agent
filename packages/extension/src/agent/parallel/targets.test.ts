@@ -188,12 +188,12 @@ describe('reviewed links', () => {
 })
 
 describe('parallel content messages', () => {
-	it('accepts only this extension’s side panel in the top-level document', () => {
+	function connect() {
 		type Listener = (
 			message: unknown,
 			sender: chrome.runtime.MessageSender,
 			reply: (value: unknown) => void
-		) => void
+		) => true | undefined
 		const addListener = vi.fn<(listener: Listener) => void>()
 		const getURL = (path: string) => `chrome-extension://test-id/${path}`
 		vi.stubGlobal('chrome', { runtime: { id: 'test-id', getURL, onMessage: { addListener } } })
@@ -201,6 +201,11 @@ describe('parallel content messages', () => {
 		const [listener] = addListener.mock.calls[0]
 		const sender = { id: 'test-id', url: getURL('sidepanel.html') }
 		const reply = vi.fn()
+		return { listener, sender, reply }
+	}
+
+	it('accepts only this extension’s side panel in the top-level document', () => {
+		const { listener, sender, reply } = connect()
 		const request = find('Reports')
 		listener(request, { ...sender, id: 'other-id' }, reply)
 		listener(request, { ...sender, url: location.href }, reply)
@@ -212,6 +217,78 @@ describe('parallel content messages', () => {
 		listener(request, sender, reply)
 		expect(reply).toHaveBeenCalledWith(expect.objectContaining({ kind: 'preview' }))
 	})
+	const read = (query: string) => ({
+		...envelope(),
+		action: 'read' as const,
+		query,
+		waitForText: true as const,
+		expiresAt: Date.now() + 2000,
+	})
+
+	it('responds synchronously to a hit, an invalid search and an ordinary excerpt miss', () => {
+		const { listener, sender, reply } = connect()
+		const watch = vi.spyOn(MutationObserver.prototype, 'observe')
+		expect(listener(read('Reports'), sender, reply)).toBeUndefined()
+		expect(reply).toHaveBeenLastCalledWith(expect.objectContaining({ kind: 'text' }))
+		expect(listener(read('a'.repeat(81)), sender, reply)).toBeUndefined()
+		expect(listener({ ...read('missing'), waitForText: undefined }, sender, reply)).toBeUndefined()
+		expect(reply).toHaveBeenCalledTimes(3)
+		expect(watch).not.toHaveBeenCalled()
+	})
+
+	it('waits for the first text on an empty page, coalesces changes and disconnects on a match', async () => {
+		const { listener, sender, reply } = connect()
+		const disconnect = vi.spyOn(MutationObserver.prototype, 'disconnect')
+		const scans = vi.spyOn(document, 'createTreeWalker')
+		document.body.replaceChildren()
+		expect(listener(read('Fee'), sender, reply)).toBe(true)
+		await vi.advanceTimersByTimeAsync(250)
+		expect(reply).not.toHaveBeenCalled()
+		expect(scans).toHaveBeenCalledTimes(1)
+		document.body.textContent = 'Loading'
+		await vi.advanceTimersByTimeAsync(12)
+		document.body.firstChild!.nodeValue = 'Fee 42'
+		await vi.advanceTimersByTimeAsync(90)
+		expect(scans).toHaveBeenCalledTimes(2)
+		expect(reply).toHaveBeenCalledWith({ kind: 'text', text: 'Fee 42', truncated: false })
+		expect(disconnect).toHaveBeenCalledTimes(1)
+		document.body.textContent = 'Fee 50'
+		await vi.advanceTimersByTimeAsync(2000)
+		expect(reply).toHaveBeenCalledTimes(1)
+	})
+
+	it('rechecks a hidden excerpt revealed after the first read', async () => {
+		const { listener, sender, reply } = connect()
+		document.body.insertAdjacentHTML('beforeend', '<p hidden>Rate 2%</p>')
+		expect(listener(read('Rate'), sender, reply)).toBe(true)
+		document.querySelector('p')!.hidden = false
+		await vi.advanceTimersByTimeAsync(100)
+		expect(reply).toHaveBeenCalledWith(
+			expect.objectContaining({ kind: 'text', text: 'Reports Rate 2%' })
+		)
+		expect(scroll).not.toHaveBeenCalled()
+	})
+
+	it.each(['URL change', 'pagehide', 'deadline', 'early IPC expiry'])(
+		'terminates a pending excerpt on %s without leaking new text',
+		async (reason) => {
+			const { listener, sender, reply } = connect()
+			const disconnect = vi.spyOn(MutationObserver.prototype, 'disconnect')
+			const request = read('Later')
+			if (reason === 'early IPC expiry') request.expiresAt = Date.now() + 250
+			expect(listener(request, sender, reply)).toBe(true)
+			if (reason === 'pagehide') window.dispatchEvent(new Event('pagehide'))
+			if (reason === 'URL change') history.replaceState({}, '', '/new')
+			if (reason === 'URL change' || reason === 'pagehide')
+				document.body.textContent = 'Later: private'
+			await vi.advanceTimersByTimeAsync(reason === 'deadline' ? 1000 : 240)
+			expect(reply).toHaveBeenCalledWith(expect.objectContaining({ kind: 'error' }))
+			expect(disconnect).toHaveBeenCalledTimes(1)
+			document.body.textContent = 'Later: private'
+			await vi.advanceTimersByTimeAsync(2000)
+			expect(reply).toHaveBeenCalledTimes(1)
+		}
+	)
 })
 
 describe('read excerpts', () => {
@@ -245,4 +322,142 @@ describe('read excerpts', () => {
 		expect(handle(read('x'.repeat(81))).kind).toBe('error')
 		expect(scroll).not.toHaveBeenCalled()
 	})
+})
+
+describe('workflow target modes and trace hints', () => {
+	const hint = { label: 'Reports', role: 'link', href: location.origin + '/reports' }
+	const search = {
+		action: 'find',
+		mode: 'open',
+		goal: 'Annual results',
+		semantic: true,
+		hint,
+	} as const
+	const expand = (id: string): PageRequest => ({ ...envelope(), action: 'expand', id })
+	const lookup = (goal: string): PageRequest => ({
+		...envelope(),
+		action: 'find',
+		goal,
+		mode: 'expand',
+		semantic: true,
+	})
+
+	it('limits an open step to live navigable links and uses a unique hint without a model', () => {
+		document.body.insertAdjacentHTML(
+			'beforeend',
+			`
+			<button>Reports</button><h2>Reports</h2><a download href="/asset">Reports</a>
+			<a href="javascript:void(0)">Reports</a><a href="mailto:test@example.org">Reports</a>
+			<a href="/other" hidden>Reports</a>`
+		)
+		const handle = createTargetSession()
+		const result = handle({ ...envelope(), ...search, semantic: false })
+		assert(result.kind === 'preview')
+		expect(result.viaHint).toBe(true)
+		expect(result.target).toMatchObject(hint)
+		expect(handle(expand(result.target.id)).kind).toBe('error')
+		expect(handle(verify(result.target.id))).toEqual({ kind: 'verified', href: hint.href })
+	})
+
+	it('prefers a fresh exact goal, refuses duplicates, and cannot use a hint to override ambiguity', () => {
+		const handle = createTargetSession()
+		document.body.insertAdjacentHTML('beforeend', '<a href="/new">Annual results</a>')
+		const hit = handle({ ...envelope(), ...search })
+		assert(hit.kind === 'preview')
+		expect(hit.viaHint).toBeUndefined()
+		expect(hit.target.href).toBe(location.origin + '/new')
+		document.body.insertAdjacentHTML('beforeend', '<a href="/another">ANNUAL RESULTS</a>')
+		expect(handle({ ...envelope(), ...search })).toMatchObject({
+			kind: 'error',
+			message: /Multiple/,
+		})
+		expect(handle(verify(hit.target.id)).kind).toBe('error')
+	})
+
+	it.each([{ role: 'button' }, { label: 'reports' }, { href: location.origin + '/old' }])(
+		'falls back when a recorded attribute changed (%j)',
+		(change) => {
+			const handle = createTargetSession()
+			const request = { ...envelope(), ...search, hint: { ...hint, ...change } }
+			const result = handle(request)
+			assert(result.kind === 'choices')
+			expect(result.candidates.map((x) => x.label)).toEqual(['Reports'])
+			expect(handle({ ...request, semantic: false }).kind).toBe('error')
+			expect(scroll).not.toHaveBeenCalled()
+		}
+	)
+
+	it('drops duplicate trace labels from the remote shortlist', () => {
+		document.body.insertAdjacentHTML(
+			'beforeend',
+			'<a href="/reports">Reports</a><a href="/news">News</a>'
+		)
+		const result = createTargetSession()({ ...envelope(), ...search })
+		assert(result.kind === 'choices')
+		expect(result.candidates.map((x) => x.label)).toEqual(['News'])
+		expect(scroll).not.toHaveBeenCalled()
+	})
+
+	it('only opens the reviewed native disclosure once, without clicking or closing an already open section', () => {
+		document.body.innerHTML = `
+			<details><summary><b>FAQ</b></summary><p>Returns</p><summary>Wrong summary</summary></details>
+			<details hidden><summary>Hidden</summary></details>
+			<details><summary><a href="/">Home</a></summary></details>
+			<details><summary>Pay <button>now</button></summary></details>
+			<button>More information</button><summary>Orphan</summary>`
+		const details = document.querySelector('details')!
+		const click = vi.fn()
+		details.addEventListener('click', click)
+		const handle = createTargetSession()
+		const choices = handle(lookup('More information'))
+		assert(choices.kind === 'choices')
+		expect(choices.candidates.map((x) => x.label)).toEqual(['FAQ'])
+		const id = choices.candidates[0].id
+		expect(handle(expand(id)).kind).toBe('error')
+		expect(handle({ ...envelope(), action: 'reveal', id })).toMatchObject({
+			kind: 'preview',
+			target: { role: 'summary' },
+		})
+		expect(details.open).toBe(false)
+		expect(handle(expand(id))).toEqual({ kind: 'expanded' })
+		expect(details.open).toBe(true)
+		expect(handle(expand(id)).kind).toBe('error')
+		const next = handle(lookup('FAQ'))
+		assert(next.kind === 'preview')
+		expect(handle(expand(next.target.id))).toEqual({ kind: 'expanded' })
+		expect(details.open).toBe(true)
+		expect(click).not.toHaveBeenCalled()
+	})
+
+	it('consumes the approved step even when the native disclosure fails its postcondition', () => {
+		document.body.innerHTML = '<details><summary>FAQ</summary></details>'
+		const details = document.querySelector('details')!
+		const handle = createTargetSession()
+		const preview = handle(lookup('FAQ'))
+		assert(preview.kind === 'preview')
+		const setter = vi.spyOn(details, 'open', 'set').mockImplementation(() => {})
+		expect(handle(expand(preview.target.id))).toMatchObject({ kind: 'error', message: /verify/ })
+		expect(handle(expand(preview.target.id)).kind).toBe('error')
+		expect(setter).toHaveBeenCalledTimes(1)
+	})
+
+	it.each(['moved', 'replaced', 'hidden', 'label', 'control', 'navigation', 'expired'])(
+		'rejects a %s disclosure after preview',
+		(mutation) => {
+			document.body.innerHTML = '<details><summary>FAQ</summary></details><details></details>'
+			const summary = document.querySelector('summary')!
+			const handle = createTargetSession()
+			const preview = handle(lookup('FAQ'))
+			assert(preview.kind === 'preview')
+			if (mutation === 'moved') document.querySelectorAll('details')[1].append(summary)
+			if (mutation === 'replaced') summary.replaceWith(summary.cloneNode(true))
+			if (mutation === 'hidden') summary.hidden = true
+			if (mutation === 'label') summary.textContent = 'Other'
+			if (mutation === 'control') summary.append(document.createElement('button'))
+			if (mutation === 'navigation') history.replaceState({}, '', '/other')
+			if (mutation === 'expired') vi.advanceTimersByTime(60_000)
+			expect(handle(expand(preview.target.id)).kind).toBe('error')
+			expect(document.querySelector('details[open]')).toBeNull()
+		}
+	)
 })
