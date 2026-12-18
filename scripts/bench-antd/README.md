@@ -1,10 +1,48 @@
 # Ant Design click compatibility
 
-[Per-scenario results](results.csv) · [Targeting checks for disabled and replaced dropdown rows](../bench-dropdown/README.md)
+[Current results](native-results.csv) · [Original baseline](results.csv) · [Targeting checks for disabled and replaced dropdown rows](../bench-dropdown/README.md)
 
 This benchmark runs the built Chrome extension content script against real Ant Design components in headless Chromium. It tests the execution layer given a known target. A group of components can share one scenario, and different targets in the same widget count as separate scenarios. Compare individual rows before interpreting a percentage as a property of a component.
 
-## Recorded build
+## Guarded native mouse results
+
+[Extension source](https://github.com/kejun/page-agent/commit/e836a3c8af2b4c277ef116c7cb6c4bca85c0e786) · [Per-path results](native-results.csv) · [Permission and settings](../../packages/extension/PRIVACY.md#native-mouse-fallback)
+
+The release content script SHA-256 was `e92737607a4a543ebab53975aba664a5130e841d64f81c264018f5eddce416ba`. The same React 18.3.1 and Chromium 155.0.8059.79 fixtures as the baseline ran 325 version-specific cases in three modes. Normal and fast refer to click timing. Both can use the fallback.
+
+| Ant Design | Mouse   | Normal before → after | Fast before → after | Protected per mode | Native steps per extension mode |
+| ---------- | ------- | --------------------- | ------------------- | ------------------ | ------------------------------- |
+| 4.24.16    | 100/100 | 80 → 98               | 83 → 98             | 4/4                | 3                               |
+| 5.27.6     | 106/106 | 86 → 103              | 88 → 103            | 4/4                | 3                               |
+| 6.7.4      | 107/107 | 86 → 104              | 90 → 104            | 4/4                | 3                               |
+| All        | 313/313 | 252 → 305             | 261 → 305           | 12/12              | 9                               |
+
+All previous passes were retained. Of the 305 successful paths in each extension mode, 296 used DOM input alone. These include checkbox and radio selection, table row selection, menu-to-modal workflows, dates, time selection and nested pagination or edit controls. Only 9 paths needed native input. Upload removal and image preview each needed one move, press and release in each version. Clearing a Select needed one native move per version, followed by a fresh observation and one ordinary click. All 18 native steps across the two modes recorded exactly three failed reveals. A separate run of those same 18 paths without the native bridge completed none. The bridge never received a request for the disabled or covered controls.
+
+The unchanged matrix retains eight failed targeting paths per mode. Alternatives were verified separately. These paths are excluded from the improvement count.
+
+| Original path          | Versions | Observed limitation                                 | Verified alternative |
+| ---------------------- | -------- | --------------------------------------------------- | -------------------- |
+| modal-copy-icon        | 4, 5, 6  | The inner glyph has no index.                       | modal-copy-control   |
+| image-preview-mask     | 4, 5     | The inner preview layer has no index.               | image-preview        |
+| typography-edit-icon   | 6        | The inner icon has no index.                        | typography-edit      |
+| input-number-increment | 5, 6     | Focus alone does not reveal a hit-testable stepper. | input-number-reveal  |
+
+The additional `reveal` suite passed 9/9 with the same three versions and three modes. It hovers the input, takes a new observation and checks for an exact change from 3 to 4. The original 975 trials and the CSV exclude these nine extra trials.
+
+### Native input and overlay checks
+
+The [native fixture](native.mjs) exercises the compiled worker, side panel and isolated content script with simulated Chrome extension APIs. Its debugger adapter delivers real Chromium input only to its own disposable page. It verifies the trusted flag, event counts, activation and cleanup. These 68 checks are separate from the matrix.
+
+- 42 checks cover visible controls, early JS reveals, the three-attempt threshold, disabled fallback, invalid context, navigation, replacement, disabled or covered controls, CSS hover, upload removal and image preview. Only the last two fixtures repeat across all three versions.
+- 24 checks use both Select and InputNumber with the runtime mask on and off, in both modes and all versions. After a native move the test waits 300 ms before requesting a fresh index. Reapplying the full mask immediately used to cancel the browser hover. During the handoff, the mask now preserves the stationary pointer position and intercepts input there. It resets on the next action, pointer movement away, tab loss or a 15-second timeout.
+- Two additional checks click at the held position with real pointer input. The button did not activate and the mask resumed hit testing. Earlier window capture listeners can still observe the press. The visual mask is not a security boundary.
+
+The separate [dropdown checks](../bench-dropdown/README.md) passed 64 of 66 trials while several suites ran concurrently. On 4.24.16, one fast menu click did not report a new dialog within the observation window and one mouse reference did not observe a Popover. Both had the expected single callback. All 22 trials on that version passed on an isolated rerun. Overlay timing under load remains a source of variation.
+
+Environment policy prevented loading the unpacked extension. Installation, Chrome permission prompts and the browser's actual attachment API still need verification in an unmanaged profile. No model, production page or customer data participated. Counts measure execution with preselected targets. They do not establish model accuracy or end-to-end latency.
+
+## Original baseline
 
 The [tested revision](https://github.com/kejun/page-agent/commit/65452063e9fa4529aae0eb8dfe810b4a5323e6a6) used React 18.3.1 and Chromium 155.0.8059.79. The content script SHA-256 was `1861002f2a8daba54fb166d2123258998be74578c7fbee1f01a8c04a23d1cd12`. Each row in the CSV is one version and scenario, run once in each of three modes. The counts below include individual targets as well as multi-step flows. Each mode column counts successful positive scenarios. The last column counts negative scenarios that stayed inert in all three modes.
 
@@ -37,9 +75,24 @@ for version in 4.24.16 5.27.6 6.7.4; do
   npm install --prefix "$BENCH/$version" --no-save --package-lock=false --ignore-scripts \
     react@18.3.1 react-dom@18.3.1 "antd@$version" dayjs@1.11.23 moment@2.31.0 playwright@1.62.1
   export ANTD_DEPS="$BENCH/$version/node_modules" NODE_PATH="$BENCH/$version/node_modules"
-  TRACE=1 node scripts/bench-antd/matrix.mjs > "$BENCH/$version.jsonl" || echo "Review $version"
+  NATIVE_BRIDGE=cdp TRACE=1 node scripts/bench-antd/matrix.mjs > "$BENCH/$version.jsonl" || echo "Review $version"
 done
 node scripts/bench-antd/report.mjs "$BENCH"/*.jsonl > "$BENCH/results.csv"
+```
+
+For the original DOM-only protocol, omit `NATIVE_BRIDGE=cdp`. For the current protocol that flag enables a test-only adapter. The isolated content script must request recovery itself. The adapter checks the token and revalidates the point before it sends Chromium mouse input. The report adds one column per extension mode showing the native step number and action. An empty cell means no native input. The report rejects mixed protocols, a native request on a protected trial, a failure count other than three and unexpected mouse event sequences.
+
+With `ANTD_DEPS` and `NODE_PATH` set for each version, run these additional checks separately. Use the first command on version 5 and the second on versions 4 and 6. Run the DOM comparison, the additional stepper path and both mask settings on all versions. Run the final interruption check once.
+
+```sh
+node scripts/bench-antd/native.mjs
+CASE='^(upload|image)$' node scripts/bench-antd/native.mjs
+CASE='^(select-clear|image-preview|upload-remove)$' MODES=normal,fast node scripts/bench-antd/matrix.mjs
+SUITES=reveal NATIVE_BRIDGE=cdp node scripts/bench-antd/matrix.mjs
+for enabled in 0 1; do
+  MASK="$enabled" CASE='^(select-clear|input-number-reveal)$' node scripts/bench-antd/native.mjs
+done
+MASK=1 MASK_INTERRUPT=1 node scripts/bench-antd/native.mjs
 ```
 
 The runner exits nonzero for any failed trial, including known gaps. Diagnostic output and version info go to stderr. JSONL on stdout contains the result for each attempt. The report rejects duplicate or unpaired runs, fixture exceptions, experiments and failed mouse references. Check the version totals to detect truncated suites. The CSV omits HTML, observed page text and event payloads.

@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { createHash } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { resolve } from 'node:path'
@@ -16,6 +16,9 @@ const read = (file) => readFileSync(resolve(deps, file), 'utf8')
 const version = JSON.parse(read('antd/package.json')).version
 const major = Number(version.split('.')[0])
 const url = 'https://app.test/'
+const viewport = { width: 1100, height: 820 }
+const nativeBridge = process.env.NATIVE_BRIDGE === 'cdp'
+assert(!process.env.NATIVE_BRIDGE || nativeBridge, 'Expected NATIVE_BRIDGE=cdp')
 const modes = (process.env.MODES || 'pointer,normal,fast').split(',')
 assert(modes.every((m) => ['pointer', 'normal', 'fast'].includes(m)))
 const focusProbe = process.env.HOLD_INPUT_BLUR === '1'
@@ -98,7 +101,7 @@ async function ready(step) {
 
 // This observer runs only in the isolated test world. Preserve every map write,
 // never mark the DOM or manufacture an index, and restore before sending input.
-async function exercise(step, fastClicks, trace) {
+async function exercise(step, fastClicks, trace, nativeToken) {
 	const ids = new WeakMap()
 	const original = Map.prototype.set
 	let state
@@ -128,15 +131,19 @@ async function exercise(step, fastClicks, trace) {
 	const index = ids.get(el)
 	if (state.indexes.includes(index) && listed.has(index)) {
 		const action = step.action === 'hover' ? 'hover_element' : 'click_element'
-		const reply = await window.mock.dispatch({
+		const command = {
 			type: 'PAGE_CONTROL',
 			action,
 			payload: [index],
 			fastClicks: action === 'click_element' && fastClicks,
 			snapshotId: state.snapshotId,
-		})
+		}
+		const reply = nativeToken
+			? await window.mock.activateToken({ ...command, nativeToken })
+			: await window.mock.dispatch(command)
 		return {
 			...result,
+			...(nativeToken && { nativeMouse: reply?.nativeMouse, failures: reply?.failures }),
 			held: window.held,
 			index,
 			via: step.via,
@@ -146,6 +153,107 @@ async function exercise(step, fastClicks, trace) {
 		}
 	}
 	return { ...result, status: 'unindexed', detail: step.target }
+}
+
+// Only the isolated test world can reach the binding. Never take coordinates,
+// action types or a debugger command from an outgoing runtime message.
+function installNativeBridge() {
+	const runtime = window.chrome.runtime
+	const send = runtime.sendMessage.bind(runtime)
+	const issued = new Set()
+	const denied = { ok: false, error: 'Invalid native mouse request' }
+	let active
+	window.mock.activateToken = async (message) => {
+		if (
+			active ||
+			message.type !== 'PAGE_CONTROL' ||
+			!['click_element', 'hover_element'].includes(message.action) ||
+			!message.nativeToken ||
+			issued.has(message.nativeToken)
+		)
+			throw Error('Invalid native mouse grant')
+		issued.add(message.nativeToken)
+		active = { token: message.nativeToken }
+		try {
+			return await window.mock.dispatch(message)
+		} finally {
+			active = undefined
+		}
+	}
+	runtime.sendMessage = async (message, ...rest) => {
+		if (message?.type !== 'NATIVE_MOUSE') return send(message, ...rest)
+		if (!active || active.used || message.token !== active.token) return denied
+		active.used = true
+		if (message.failures !== 3 || Object.keys(message).length !== 3) return denied
+		return new Promise((resolve) => {
+			active.reply = resolve
+			window.matrixMouse(active.token)
+		})
+	}
+	window.mock.finishMouse = (token, result) => {
+		if (active?.token === token) active.reply(result)
+	}
+}
+
+// Recheck the content script's own target before and after moving. Hover
+// validates the same point as click, but never sends a press.
+async function dispatchNative(cdp, evaluate, token, hover, events) {
+	async function check(stage) {
+		const request = { type: 'NATIVE_MOUSE_CHECK', token, stage }
+		const point = await evaluate('window.mock.dispatch(' + JSON.stringify(request) + ')')
+		if (point?.ok !== true) throw Error(point?.error || 'Native check failed at ' + stage)
+		const { x, y } = point
+		assert(Number.isFinite(x) && x >= 0 && x < viewport.width, 'Invalid native x')
+		assert(Number.isFinite(y) && y >= 0 && y < viewport.height, 'Invalid native y')
+		return { x, y }
+	}
+	const point = await check('move')
+	const mouse = async (type, options) => {
+		events.push(type)
+		await cdp.send('Input.dispatchMouseEvent', { type, ...point, ...options })
+	}
+	await mouse('mouseMoved')
+	assert.deepEqual(await check('press'), point, 'Native target moved')
+	if (!hover) {
+		try {
+			await mouse('mousePressed', { button: 'left', buttons: 1, clickCount: 1 })
+		} finally {
+			await mouse('mouseReleased', { button: 'left', buttons: 0, clickCount: 1 })
+		}
+	}
+}
+
+async function withNativeBridge(cdp, contextId, evaluate, step, execute) {
+	const token = randomUUID()
+	const nativeEvents = []
+	const failure = Promise.withResolvers()
+	let pending
+	let nativeError
+	function onBinding({ name, executionContextId, payload }) {
+		if (name !== 'matrixMouse' || executionContextId !== contextId || payload !== token || pending)
+			return
+		pending = dispatchNative(cdp, evaluate, token, step.action === 'hover', nativeEvents)
+			.catch((error) => {
+				nativeError = error.message
+			})
+			.then(() => {
+				const reply = nativeError
+					? { ok: false, uncertain: nativeEvents.includes('mousePressed'), error: nativeError }
+					: { ok: true }
+				return evaluate(
+					'window.mock.finishMouse(' + JSON.stringify(token) + ',' + JSON.stringify(reply) + ')'
+				)
+			})
+			.catch(failure.reject)
+	}
+	cdp.on('Runtime.bindingCalled', onBinding)
+	try {
+		const outcome = await Promise.race([execute(step, token), failure.promise])
+		return { ...outcome, native: !!pending && !nativeError, nativeEvents, nativeError }
+	} finally {
+		cdp.off('Runtime.bindingCalled', onBinding)
+		await pending
+	}
 }
 
 // Separate diagnostic only. Change one method in the disposable isolated
@@ -183,12 +291,16 @@ async function controller(cdp, fast) {
 	await evaluate(
 		'(' + installMocks + ')(' + JSON.stringify(config) + ');window.locate=(' + locate + ');void 0'
 	)
+	if (nativeBridge) await evaluate('(' + installNativeBridge + ')()')
 	await evaluate(content)
 	if (focusProbe) await evaluate('(' + holdInputBlur + ')()')
-	return (step) =>
-		evaluate(
-			'(' + exercise + ')(' + JSON.stringify(step) + ',' + fast + ',' + !!process.env.TRACE + ')'
-		)
+	const execute = (step, token) => {
+		const args = JSON.stringify([step, fast, !!process.env.TRACE, token])
+		return evaluate('(' + exercise + ')(...' + args + ')')
+	}
+	return nativeBridge
+		? (step) => withNativeBridge(cdp, contextId, evaluate, step, execute)
+		: execute
 }
 
 function loadSuite(createCases, major) {
@@ -336,10 +448,17 @@ const browser = await chromium.launch({
 })
 try {
 	const page = await browser.newPage({
-		viewport: { width: 1100, height: 820 },
+		viewport,
 		serviceWorkers: 'block',
 	})
 	const cdp = await page.context().newCDPSession(page)
+	if (nativeBridge) {
+		await cdp.send('Runtime.enable')
+		await cdp.send('Runtime.addBinding', {
+			name: 'matrixMouse',
+			executionContextName: 'matrix-test',
+		})
+	}
 	await page.route('**/*', (route) =>
 		route.request().url() === url
 			? route.fulfill({ contentType: 'text/html', body: html })
@@ -381,6 +500,7 @@ try {
 					id,
 					mode,
 					actions: [],
+					...(nativeBridge && mode !== 'pointer' ? { nativeBridge: 'cdp' } : {}),
 					...(focusProbe ? { experiment: 'hold-input-blur' } : {}),
 				}
 				await run(page, cdp, row, source)

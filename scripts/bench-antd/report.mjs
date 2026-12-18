@@ -17,6 +17,26 @@ for (const file of process.argv.slice(2)) {
 	}
 }
 assert(groups.size, 'Supply matrix JSONL files')
+const native = [...groups.values()].some((g) => g.normal?.nativeBridge || g.fast?.nativeBridge)
+function nativeSteps(row) {
+	assert.equal(row.nativeBridge, 'cdp', 'Mixed native and non-native runs')
+	const steps = []
+	for (const [i, step] of row.actions.entries()) {
+		if (!step.nativeMouse && !step.native && !step.nativeEvents?.length && !step.nativeError)
+			continue
+		const label = [row.version, row.mode, row.id, i + 1].join('/')
+		assert(!row.blocked, label + ' protected target reached the native bridge')
+		assert.equal(step.failures, 3, label + ' invalid threshold')
+		assert(step.nativeMouse && step.native && !step.nativeError, label + ' bridge failed')
+		assert.deepEqual(
+			step.nativeEvents,
+			step.action === 'hover' ? ['mouseMoved'] : ['mouseMoved', 'mousePressed', 'mouseReleased'],
+			label + ' unexpected native events'
+		)
+		steps.push(i + 1 + ' ' + step.action)
+	}
+	return steps.join(' / ')
+}
 const versions = new Map()
 const rows = []
 const record = (values) => values.map((v) => '"' + String(v).replaceAll('"', '""') + '"').join(',')
@@ -101,6 +121,7 @@ for (const group of groupList) {
 			outcome(fast),
 			path(normal),
 			path(fast),
+			...(native ? [nativeSteps(normal), nativeSteps(fast)] : []),
 		])
 	)
 }
@@ -108,7 +129,8 @@ for (const [version, summary] of versions)
 	console.error(JSON.stringify({ version, ...summary, components: summary.components.size }))
 console.log(
 	[
-		'Ant Design,Component,Case,Scenario,Suite,Type,Mouse,Normal,Fast,Normal stop,Fast stop',
+		'Ant Design,Component,Case,Scenario,Suite,Type,Mouse,Normal,Fast,Normal stop,Fast stop' +
+			(native ? ',Normal native step,Fast native step' : ''),
 		...rows,
 	].join('\n')
 )
