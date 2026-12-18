@@ -1,0 +1,102 @@
+import assert from 'node:assert/strict'
+import { createRequire } from 'node:module'
+import { resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
+
+import { jevKey, makeFixture, newGoal, originalGoal, planner, plannerKey } from './fixture.mjs'
+
+const { chromium } = createRequire(import.meta.url)('playwright')
+const output = process.argv[2]
+	? resolve(process.argv[2])
+	: fileURLToPath(new URL('../../packages/extension/.output/chrome-mv3/', import.meta.url))
+const local = '在所有标签页依次打开「Pricing」，再展开「FAQ」，然后读取「Monthly」'
+const free = '在所有标签页' + originalGoal
+const paraphrase = '在所有标签页' + newGoal
+
+async function configure(panel) {
+	const button = (name) => panel.getByRole('button', { name, exact: true })
+	await button('Settings').click()
+	await panel.locator('#base-url').fill(planner)
+	await panel.locator('#api-key').fill(plannerKey)
+	await panel.locator('#model').fill('stub-planner')
+	await button('Save').click()
+	await button('Workflows').click()
+	await panel.getByLabel('Workflow Jev key').fill(jevKey)
+	await button('Workflows').click()
+}
+
+async function optIn(panel) {
+	const toggle = panel.getByRole('button', { name: 'Workflows', exact: true })
+	await toggle.click()
+	const checkbox = panel.getByRole('checkbox', { name: 'Match saved tasks with Jev' })
+	assert.equal(await checkbox.isChecked(), false)
+	await checkbox.check()
+	await toggle.click()
+}
+
+const browser = await chromium.launch({
+	executablePath: process.env.CHROMIUM_PATH ?? '/usr/bin/chromium',
+})
+try {
+	const context = await browser.newContext({
+		serviceWorkers: 'block',
+		viewport: { width: 410, height: 960 },
+	})
+	context.setDefaultTimeout(8000)
+	const { panel, begin, verify, errors } = await makeFixture(context, output)
+
+	const rows = []
+	async function run(name, instruction, alias, llm, jev, reused) {
+		await begin(rows.length + 1, alias)
+		await panel.locator('textarea').fill(instruction)
+		await panel.getByRole('button', { name: 'Send', exact: true }).click()
+		const section = panel.getByLabel('Workflow results')
+		await section.waitFor()
+		await panel.waitForFunction(() =>
+			['completed', 'failed', 'partial', 'stopped'].includes(
+				document.querySelector('[aria-label="Workflow results"]')?.dataset.phase
+			)
+		)
+		assert.equal(await section.getAttribute('data-phase'), 'completed')
+		const counts = await verify(section)
+		assert.deepEqual(counts, { llm, jev, reused })
+		const text = await section.innerText()
+		assert.ok(text.includes('LLM ' + counts.llm))
+		assert.ok(text.includes('Jev ' + counts.jev))
+		assert.ok(text.includes('Reused ' + counts.reused))
+		assert.ok(text.includes(instruction))
+		if (name === 'plan-replay') assert.ok(text.includes('Saved plan'))
+		if (instruction === paraphrase) assert.ok(text.includes('Jev plan match'))
+		rows.push({ scenario: name, ...counts })
+		if (process.env.SCREENSHOT_DIR)
+			await panel.screenshot({
+				path: resolve(process.env.SCREENSHOT_DIR, name + '.png'),
+				animations: 'disabled',
+			})
+	}
+
+	try {
+		await configure(panel)
+		await run('local', local, 'Costs', 0, 1, 0)
+		await run('replay', local, 'Costs', 0, 0, 1)
+		await run('changed-link', local, 'Rates', 0, 1, 0)
+		await optIn(panel)
+		await run('planned', free, 'Pricing', 1, 0, 0)
+		await run('plan-replay', free, 'Pricing', 0, 0, 0)
+		await run('paraphrase', paraphrase, 'Pricing', 0, 1, 0)
+		await run('paraphrase-repeat', paraphrase, 'Pricing', 0, 1, 0)
+		console.table(rows)
+		console.log(
+			'PASS: all sources preserved, three concurrent lanes, fresh excerpts, checked model counts.'
+		)
+	} catch (error) {
+		const status = await panel.locator('body').ariaSnapshot()
+		console.error({
+			errors,
+			status: status.replaceAll(jevKey, '[mock]').replaceAll(plannerKey, '[mock]'),
+		})
+		throw error
+	}
+} finally {
+	await browser.close()
+}
