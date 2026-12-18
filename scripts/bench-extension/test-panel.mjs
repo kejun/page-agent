@@ -25,6 +25,17 @@ export async function testPanel(panel, dummyKey) {
 	assert.equal(await background(button('Send')), brand)
 	await settings.click()
 	assert.equal(await background(toggle), brand)
+	const [url, model, apiKey] = await Promise.all(
+		['#base-url', '#model', '#api-key'].map((selector) => panel.locator(selector).boundingBox())
+	)
+	for (const [above, below] of [
+		[url, model],
+		[model, apiKey],
+	]) {
+		assert.equal(below.x, above.x)
+		assert.equal(below.width, above.width)
+		assert.ok(below.y >= above.y + above.height, 'Chat model fields should be stacked')
+	}
 	await key.fill(dummyKey)
 	assert.equal(
 		await panel.getByRole('checkbox', { name: 'Match saved tasks with Jev' }).isChecked(),

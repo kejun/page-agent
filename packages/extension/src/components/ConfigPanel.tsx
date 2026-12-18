@@ -296,30 +296,28 @@ export function ConfigPanel({ config, jev, jevError, onSave, onClose, onClear }:
 								className={fieldStyle}
 							/>
 						</div>
-						<div className="grid grid-cols-2 gap-2.5">
-							<div>
-								<label htmlFor="model" className={labelStyle}>
-									{t('Model', '模型名称')}
-								</label>
-								<Input
-									id="model"
-									required
-									value={draft.model}
-									onChange={(e) => patch({ model: e.target.value })}
-									className={fieldStyle}
-								/>
-							</div>
-							<Secret
-								id="api-key"
-								label={t('API key', 'API 密钥')}
-								value={draft.apiKey ?? ''}
-								change={(apiKey) => {
-									setKeyEdited(true)
-									patch({ apiKey })
-								}}
-								placeholder={isTestingEndpoint(draft.baseURL) ? t('Optional', '选填') : undefined}
+						<div>
+							<label htmlFor="model" className={labelStyle}>
+								{t('Model', '模型名称')}
+							</label>
+							<Input
+								id="model"
+								required
+								value={draft.model}
+								onChange={(e) => patch({ model: e.target.value })}
+								className={fieldStyle}
 							/>
 						</div>
+						<Secret
+							id="api-key"
+							label={t('API key', 'API 密钥')}
+							value={draft.apiKey ?? ''}
+							change={(apiKey) => {
+								setKeyEdited(true)
+								patch({ apiKey })
+							}}
+							placeholder={isTestingEndpoint(draft.baseURL) ? t('Optional', '选填') : undefined}
+						/>
 						{isTestingEndpoint(draft.baseURL) && (
 							<p className={muted}>
 								{t('The demo service may receive page content. ', '演示服务可能接收页面内容。')}
