@@ -1,0 +1,255 @@
+{
+  "meta": {
+    "node": "v24.22.1",
+    "playwright": "1.62.1",
+    "chromium": "155.0.8059.79",
+    "contentScriptSha256": "802d1cd0dd06b810b7b8a467156f17583b4e6d79a80646fb945741bc9ac5acd9",
+    "delayMs": 110,
+    "pairs": 10
+  },
+  "summary": [
+    {
+      "metric": "dispatchToClickMs",
+      "normalP50": 401.30000000004657,
+      "fastP50": 0.5499999999301508,
+      "pairedSpeedup": 735.6000000778974,
+      "pairedSavingMs": 400.80000000004657
+    },
+    {
+      "metric": "dispatchToUpdateMs",
+      "normalP50": 511.8499999998603,
+      "fastP50": 110.90000000002328,
+      "pairedSpeedup": 4.614066726784339,
+      "pairedSavingMs": 400.8499999999767
+    },
+    {
+      "metric": "dispatchToReplyMs",
+      "normalP50": 601.6999999999534,
+      "fastP50": 191.45000000006985,
+      "pairedSpeedup": 3.1442760062721042,
+      "pairedSavingMs": 410.25
+    }
+  ],
+  "samples": [
+    [
+      {
+        "mode": "normal",
+        "index": 0,
+        "clicks": 1,
+        "updates": 1,
+        "text": "Ready 1",
+        "dispatchToClickMs": 401.39999999990687,
+        "dispatchToUpdateMs": 511.79999999981374,
+        "dispatchToReplyMs": 601.7999999998137
+      },
+      {
+        "mode": "fast",
+        "index": 0,
+        "clicks": 1,
+        "updates": 1,
+        "text": "Ready 1",
+        "dispatchToClickMs": 0.5999999998603016,
+        "dispatchToUpdateMs": 110.89999999990687,
+        "dispatchToReplyMs": 191.29999999981374
+      }
+    ],
+    [
+      {
+        "mode": "fast",
+        "index": 0,
+        "clicks": 1,
+        "updates": 1,
+        "text": "Ready 2",
+        "dispatchToClickMs": 0.6000000000931323,
+        "dispatchToUpdateMs": 110.89999999990687,
+        "dispatchToReplyMs": 192.89999999990687
+      },
+      {
+        "mode": "normal",
+        "index": 0,
+        "clicks": 1,
+        "updates": 1,
+        "text": "Ready 2",
+        "dispatchToClickMs": 401.30000000004657,
+        "dispatchToUpdateMs": 511.69999999995343,
+        "dispatchToReplyMs": 601.6999999999534
+      }
+    ],
+    [
+      {
+        "mode": "normal",
+        "index": 0,
+        "clicks": 1,
+        "updates": 1,
+        "text": "Ready 3",
+        "dispatchToClickMs": 425,
+        "dispatchToUpdateMs": 535.9000000001397,
+        "dispatchToReplyMs": 625.9000000001397
+      },
+      {
+        "mode": "fast",
+        "index": 0,
+        "clicks": 1,
+        "updates": 1,
+        "text": "Ready 3",
+        "dispatchToClickMs": 0.39999999990686774,
+        "dispatchToUpdateMs": 110.80000000004657,
+        "dispatchToReplyMs": 191.19999999995343
+      }
+    ],
+    [
+      {
+        "mode": "fast",
+        "index": 0,
+        "clicks": 1,
+        "updates": 1,
+        "text": "Ready 4",
+        "dispatchToClickMs": 0.6999999999534339,
+        "dispatchToUpdateMs": 111.19999999995343,
+        "dispatchToReplyMs": 191.60000000009313
+      },
+      {
+        "mode": "normal",
+        "index": 0,
+        "clicks": 1,
+        "updates": 1,
+        "text": "Ready 4",
+        "dispatchToClickMs": 401.80000000004657,
+        "dispatchToUpdateMs": 512.3000000000466,
+        "dispatchToReplyMs": 602.1000000000931
+      }
+    ],
+    [
+      {
+        "mode": "normal",
+        "index": 0,
+        "clicks": 1,
+        "updates": 1,
+        "text": "Ready 5",
+        "dispatchToClickMs": 401.20000000018626,
+        "dispatchToUpdateMs": 511.60000000009313,
+        "dispatchToReplyMs": 601.6000000000931
+      },
+      {
+        "mode": "fast",
+        "index": 0,
+        "clicks": 1,
+        "updates": 1,
+        "text": "Ready 5",
+        "dispatchToClickMs": 0.4000000001396984,
+        "dispatchToUpdateMs": 112.80000000004657,
+        "dispatchToReplyMs": 207.5
+      }
+    ],
+    [
+      {
+        "mode": "fast",
+        "index": 0,
+        "clicks": 1,
+        "updates": 1,
+        "text": "Ready 6",
+        "dispatchToClickMs": 1,
+        "dispatchToUpdateMs": 111.30000000004657,
+        "dispatchToReplyMs": 191.69999999995343
+      },
+      {
+        "mode": "normal",
+        "index": 0,
+        "clicks": 1,
+        "updates": 1,
+        "text": "Ready 6",
+        "dispatchToClickMs": 401.30000000004657,
+        "dispatchToUpdateMs": 511.89999999990687,
+        "dispatchToReplyMs": 601.6999999999534
+      }
+    ],
+    [
+      {
+        "mode": "normal",
+        "index": 0,
+        "clicks": 1,
+        "updates": 1,
+        "text": "Ready 7",
+        "dispatchToClickMs": 401.19999999995343,
+        "dispatchToUpdateMs": 511.69999999995343,
+        "dispatchToReplyMs": 601.5
+      },
+      {
+        "mode": "fast",
+        "index": 0,
+        "clicks": 1,
+        "updates": 1,
+        "text": "Ready 7",
+        "dispatchToClickMs": 0.39999999990686774,
+        "dispatchToUpdateMs": 110.89999999990687,
+        "dispatchToReplyMs": 191.19999999995343
+      }
+    ],
+    [
+      {
+        "mode": "fast",
+        "index": 0,
+        "clicks": 1,
+        "updates": 1,
+        "text": "Ready 8",
+        "dispatchToClickMs": 0.6999999999534339,
+        "dispatchToUpdateMs": 111.19999999995343,
+        "dispatchToReplyMs": 191.60000000009313
+      },
+      {
+        "mode": "normal",
+        "index": 0,
+        "clicks": 1,
+        "updates": 1,
+        "text": "Ready 8",
+        "dispatchToClickMs": 424.69999999995343,
+        "dispatchToUpdateMs": 535.5999999998603,
+        "dispatchToReplyMs": 625.2999999998137
+      }
+    ],
+    [
+      {
+        "mode": "normal",
+        "index": 0,
+        "clicks": 1,
+        "updates": 1,
+        "text": "Ready 9",
+        "dispatchToClickMs": 401.10000000009313,
+        "dispatchToUpdateMs": 512.1000000000931,
+        "dispatchToReplyMs": 601.5
+      },
+      {
+        "mode": "fast",
+        "index": 0,
+        "clicks": 1,
+        "updates": 1,
+        "text": "Ready 9",
+        "dispatchToClickMs": 0.5,
+        "dispatchToUpdateMs": 110.89999999990687,
+        "dispatchToReplyMs": 191.30000000004657
+      }
+    ],
+    [
+      {
+        "mode": "fast",
+        "index": 0,
+        "clicks": 1,
+        "updates": 1,
+        "text": "Ready 10",
+        "dispatchToClickMs": 0.5,
+        "dispatchToUpdateMs": 110.9000000001397,
+        "dispatchToReplyMs": 191.30000000004657
+      },
+      {
+        "mode": "normal",
+        "index": 0,
+        "clicks": 1,
+        "updates": 1,
+        "text": "Ready 10",
+        "dispatchToClickMs": 401.10000000009313,
+        "dispatchToUpdateMs": 511.60000000009313,
+        "dispatchToReplyMs": 601.5
+      }
+    ]
+  ]
+}

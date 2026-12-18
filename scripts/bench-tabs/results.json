@@ -1,0 +1,1123 @@
+{
+    "meta": {
+        "node": "v24.22.1",
+        "playwright": "1.62.1",
+        "chromium": "155.0.8059.79",
+        "queueHash": "4d2b04415fb63cd2ab25bc09f87abb24be1cbcbdc5c3dca820b0da8d7f71e654",
+        "ids": [17, 61, 42, 88],
+        "seed": 20261218,
+        "rounds": 20
+    },
+    "summary": [
+        {
+            "concurrency": 1,
+            "n": 20,
+            "p50Ms": 333.03401999999915,
+            "p95Ms": 375.9606189999995,
+            "pairedMedianSpeedup": 1
+        },
+        {
+            "concurrency": 2,
+            "n": 20,
+            "p50Ms": 182.44699949999995,
+            "p95Ms": 205.72519900000043,
+            "pairedMedianSpeedup": 1.8462236471927835
+        },
+        {
+            "concurrency": 3,
+            "n": 20,
+            "p50Ms": 155.53307899999936,
+            "p95Ms": 180.84106699999938,
+            "pairedMedianSpeedup": 2.186814276033174
+        },
+        {
+            "concurrency": 4,
+            "n": 20,
+            "p50Ms": 108.77582499999994,
+            "p95Ms": 118.86586699999862,
+            "pairedMedianSpeedup": 3.1386791460857766
+        }
+    ],
+    "samples": [
+        {
+            "batch": 1,
+            "delays": [81, 47, 72, 68],
+            "trials": [
+                {
+                    "concurrency": 1,
+                    "elapsedMs": 293.23398099999986,
+                    "peak": 1,
+                    "completed": [17, 61, 42, 88],
+                    "records": [
+                        "report-17/batch-1",
+                        "report-61/batch-1",
+                        "report-42/batch-1",
+                        "report-88/batch-1"
+                    ]
+                },
+                {
+                    "concurrency": 4,
+                    "elapsedMs": 85.56186499999967,
+                    "peak": 4,
+                    "completed": [61, 88, 42, 17],
+                    "records": [
+                        "report-17/batch-1",
+                        "report-61/batch-1",
+                        "report-42/batch-1",
+                        "report-88/batch-1"
+                    ]
+                },
+                {
+                    "concurrency": 2,
+                    "elapsedMs": 161.64535799999976,
+                    "peak": 2,
+                    "completed": [61, 17, 42, 88],
+                    "records": [
+                        "report-17/batch-1",
+                        "report-61/batch-1",
+                        "report-42/batch-1",
+                        "report-88/batch-1"
+                    ]
+                },
+                {
+                    "concurrency": 3,
+                    "elapsedMs": 125.99134400000003,
+                    "peak": 3,
+                    "completed": [61, 42, 17, 88],
+                    "records": [
+                        "report-17/batch-1",
+                        "report-61/batch-1",
+                        "report-42/batch-1",
+                        "report-88/batch-1"
+                    ]
+                }
+            ]
+        },
+        {
+            "batch": 2,
+            "delays": [81, 96, 47, 49],
+            "trials": [
+                {
+                    "concurrency": 4,
+                    "elapsedMs": 103.21522000000004,
+                    "peak": 4,
+                    "completed": [88, 42, 17, 61],
+                    "records": [
+                        "report-17/batch-2",
+                        "report-61/batch-2",
+                        "report-42/batch-2",
+                        "report-88/batch-2"
+                    ]
+                },
+                {
+                    "concurrency": 3,
+                    "elapsedMs": 107.10788400000001,
+                    "peak": 3,
+                    "completed": [42, 17, 61, 88],
+                    "records": [
+                        "report-17/batch-2",
+                        "report-61/batch-2",
+                        "report-42/batch-2",
+                        "report-88/batch-2"
+                    ]
+                },
+                {
+                    "concurrency": 1,
+                    "elapsedMs": 290.0713059999998,
+                    "peak": 1,
+                    "completed": [17, 61, 42, 88],
+                    "records": [
+                        "report-17/batch-2",
+                        "report-61/batch-2",
+                        "report-42/batch-2",
+                        "report-88/batch-2"
+                    ]
+                },
+                {
+                    "concurrency": 2,
+                    "elapsedMs": 154.81805699999995,
+                    "peak": 2,
+                    "completed": [17, 61, 42, 88],
+                    "records": [
+                        "report-17/batch-2",
+                        "report-61/batch-2",
+                        "report-42/batch-2",
+                        "report-88/batch-2"
+                    ]
+                }
+            ]
+        },
+        {
+            "batch": 3,
+            "delays": [90, 77, 86, 54],
+            "trials": [
+                {
+                    "concurrency": 3,
+                    "elapsedMs": 149.10641699999996,
+                    "peak": 3,
+                    "completed": [61, 42, 17, 88],
+                    "records": [
+                        "report-17/batch-3",
+                        "report-61/batch-3",
+                        "report-42/batch-3",
+                        "report-88/batch-3"
+                    ]
+                },
+                {
+                    "concurrency": 2,
+                    "elapsedMs": 172.89217199999985,
+                    "peak": 2,
+                    "completed": [61, 17, 88, 42],
+                    "records": [
+                        "report-17/batch-3",
+                        "report-61/batch-3",
+                        "report-42/batch-3",
+                        "report-88/batch-3"
+                    ]
+                },
+                {
+                    "concurrency": 4,
+                    "elapsedMs": 99.40018200000031,
+                    "peak": 4,
+                    "completed": [88, 61, 42, 17],
+                    "records": [
+                        "report-17/batch-3",
+                        "report-61/batch-3",
+                        "report-42/batch-3",
+                        "report-88/batch-3"
+                    ]
+                },
+                {
+                    "concurrency": 1,
+                    "elapsedMs": 325.05796599999985,
+                    "peak": 1,
+                    "completed": [17, 61, 42, 88],
+                    "records": [
+                        "report-17/batch-3",
+                        "report-61/batch-3",
+                        "report-42/batch-3",
+                        "report-88/batch-3"
+                    ]
+                }
+            ]
+        },
+        {
+            "batch": 4,
+            "delays": [66, 50, 71, 104],
+            "trials": [
+                {
+                    "concurrency": 2,
+                    "elapsedMs": 178.10964599999988,
+                    "peak": 2,
+                    "completed": [61, 17, 42, 88],
+                    "records": [
+                        "report-17/batch-4",
+                        "report-61/batch-4",
+                        "report-42/batch-4",
+                        "report-88/batch-4"
+                    ]
+                },
+                {
+                    "concurrency": 4,
+                    "elapsedMs": 110.02626900000041,
+                    "peak": 4,
+                    "completed": [61, 42, 17, 88],
+                    "records": [
+                        "report-17/batch-4",
+                        "report-61/batch-4",
+                        "report-42/batch-4",
+                        "report-88/batch-4"
+                    ]
+                },
+                {
+                    "concurrency": 3,
+                    "elapsedMs": 165.75885500000004,
+                    "peak": 3,
+                    "completed": [61, 17, 42, 88],
+                    "records": [
+                        "report-17/batch-4",
+                        "report-61/batch-4",
+                        "report-42/batch-4",
+                        "report-88/batch-4"
+                    ]
+                },
+                {
+                    "concurrency": 1,
+                    "elapsedMs": 313.7650619999995,
+                    "peak": 1,
+                    "completed": [17, 61, 42, 88],
+                    "records": [
+                        "report-17/batch-4",
+                        "report-61/batch-4",
+                        "report-42/batch-4",
+                        "report-88/batch-4"
+                    ]
+                }
+            ]
+        },
+        {
+            "batch": 5,
+            "delays": [64, 56, 66, 113],
+            "trials": [
+                {
+                    "concurrency": 3,
+                    "elapsedMs": 181.9608390000003,
+                    "peak": 3,
+                    "completed": [61, 42, 17, 88],
+                    "records": [
+                        "report-17/batch-5",
+                        "report-61/batch-5",
+                        "report-42/batch-5",
+                        "report-88/batch-5"
+                    ]
+                },
+                {
+                    "concurrency": 4,
+                    "elapsedMs": 118.81167899999946,
+                    "peak": 4,
+                    "completed": [61, 17, 42, 88],
+                    "records": [
+                        "report-17/batch-5",
+                        "report-61/batch-5",
+                        "report-42/batch-5",
+                        "report-88/batch-5"
+                    ]
+                },
+                {
+                    "concurrency": 1,
+                    "elapsedMs": 315.97808200000054,
+                    "peak": 1,
+                    "completed": [17, 61, 42, 88],
+                    "records": [
+                        "report-17/batch-5",
+                        "report-61/batch-5",
+                        "report-42/batch-5",
+                        "report-88/batch-5"
+                    ]
+                },
+                {
+                    "concurrency": 2,
+                    "elapsedMs": 184.2149899999995,
+                    "peak": 2,
+                    "completed": [61, 17, 42, 88],
+                    "records": [
+                        "report-17/batch-5",
+                        "report-61/batch-5",
+                        "report-42/batch-5",
+                        "report-88/batch-5"
+                    ]
+                }
+            ]
+        },
+        {
+            "batch": 6,
+            "delays": [60, 113, 112, 65],
+            "trials": [
+                {
+                    "concurrency": 2,
+                    "elapsedMs": 186.1684439999999,
+                    "peak": 2,
+                    "completed": [17, 61, 42, 88],
+                    "records": [
+                        "report-17/batch-6",
+                        "report-61/batch-6",
+                        "report-42/batch-6",
+                        "report-88/batch-6"
+                    ]
+                },
+                {
+                    "concurrency": 1,
+                    "elapsedMs": 373.0802130000002,
+                    "peak": 1,
+                    "completed": [17, 61, 42, 88],
+                    "records": [
+                        "report-17/batch-6",
+                        "report-61/batch-6",
+                        "report-42/batch-6",
+                        "report-88/batch-6"
+                    ]
+                },
+                {
+                    "concurrency": 3,
+                    "elapsedMs": 133.84902000000056,
+                    "peak": 3,
+                    "completed": [17, 42, 61, 88],
+                    "records": [
+                        "report-17/batch-6",
+                        "report-61/batch-6",
+                        "report-42/batch-6",
+                        "report-88/batch-6"
+                    ]
+                },
+                {
+                    "concurrency": 4,
+                    "elapsedMs": 118.35479599999962,
+                    "peak": 4,
+                    "completed": [17, 88, 42, 61],
+                    "records": [
+                        "report-17/batch-6",
+                        "report-61/batch-6",
+                        "report-42/batch-6",
+                        "report-88/batch-6"
+                    ]
+                }
+            ]
+        },
+        {
+            "batch": 7,
+            "delays": [56, 91, 48, 58],
+            "trials": [
+                {
+                    "concurrency": 1,
+                    "elapsedMs": 270.7871519999999,
+                    "peak": 1,
+                    "completed": [17, 61, 42, 88],
+                    "records": [
+                        "report-17/batch-7",
+                        "report-61/batch-7",
+                        "report-42/batch-7",
+                        "report-88/batch-7"
+                    ]
+                },
+                {
+                    "concurrency": 4,
+                    "elapsedMs": 96.01952400000027,
+                    "peak": 4,
+                    "completed": [42, 17, 88, 61],
+                    "records": [
+                        "report-17/batch-7",
+                        "report-61/batch-7",
+                        "report-42/batch-7",
+                        "report-88/batch-7"
+                    ]
+                },
+                {
+                    "concurrency": 3,
+                    "elapsedMs": 120.41418499999963,
+                    "peak": 3,
+                    "completed": [42, 17, 61, 88],
+                    "records": [
+                        "report-17/batch-7",
+                        "report-61/batch-7",
+                        "report-42/batch-7",
+                        "report-88/batch-7"
+                    ]
+                },
+                {
+                    "concurrency": 2,
+                    "elapsedMs": 166.97243600000002,
+                    "peak": 2,
+                    "completed": [17, 61, 42, 88],
+                    "records": [
+                        "report-17/batch-7",
+                        "report-61/batch-7",
+                        "report-42/batch-7",
+                        "report-88/batch-7"
+                    ]
+                }
+            ]
+        },
+        {
+            "batch": 8,
+            "delays": [105, 87, 69, 64],
+            "trials": [
+                {
+                    "concurrency": 2,
+                    "elapsedMs": 177.51250700000037,
+                    "peak": 2,
+                    "completed": [61, 17, 42, 88],
+                    "records": [
+                        "report-17/batch-8",
+                        "report-61/batch-8",
+                        "report-42/batch-8",
+                        "report-88/batch-8"
+                    ]
+                },
+                {
+                    "concurrency": 3,
+                    "elapsedMs": 144.26019600000018,
+                    "peak": 3,
+                    "completed": [42, 61, 17, 88],
+                    "records": [
+                        "report-17/batch-8",
+                        "report-61/batch-8",
+                        "report-42/batch-8",
+                        "report-88/batch-8"
+                    ]
+                },
+                {
+                    "concurrency": 1,
+                    "elapsedMs": 344.1336200000005,
+                    "peak": 1,
+                    "completed": [17, 61, 42, 88],
+                    "records": [
+                        "report-17/batch-8",
+                        "report-61/batch-8",
+                        "report-42/batch-8",
+                        "report-88/batch-8"
+                    ]
+                },
+                {
+                    "concurrency": 4,
+                    "elapsedMs": 110.61908700000004,
+                    "peak": 4,
+                    "completed": [88, 42, 61, 17],
+                    "records": [
+                        "report-17/batch-8",
+                        "report-61/batch-8",
+                        "report-42/batch-8",
+                        "report-88/batch-8"
+                    ]
+                }
+            ]
+        },
+        {
+            "batch": 9,
+            "delays": [57, 81, 57, 89],
+            "trials": [
+                {
+                    "concurrency": 2,
+                    "elapsedMs": 177.04319300000043,
+                    "peak": 2,
+                    "completed": [17, 61, 42, 88],
+                    "records": [
+                        "report-17/batch-9",
+                        "report-61/batch-9",
+                        "report-42/batch-9",
+                        "report-88/batch-9"
+                    ]
+                },
+                {
+                    "concurrency": 3,
+                    "elapsedMs": 157.5918069999998,
+                    "peak": 3,
+                    "completed": [42, 17, 61, 88],
+                    "records": [
+                        "report-17/batch-9",
+                        "report-61/batch-9",
+                        "report-42/batch-9",
+                        "report-88/batch-9"
+                    ]
+                },
+                {
+                    "concurrency": 4,
+                    "elapsedMs": 93.79020500000024,
+                    "peak": 4,
+                    "completed": [17, 42, 61, 88],
+                    "records": [
+                        "report-17/batch-9",
+                        "report-61/batch-9",
+                        "report-42/batch-9",
+                        "report-88/batch-9"
+                    ]
+                },
+                {
+                    "concurrency": 1,
+                    "elapsedMs": 302.4497930000007,
+                    "peak": 1,
+                    "completed": [17, 61, 42, 88],
+                    "records": [
+                        "report-17/batch-9",
+                        "report-61/batch-9",
+                        "report-42/batch-9",
+                        "report-88/batch-9"
+                    ]
+                }
+            ]
+        },
+        {
+            "batch": 10,
+            "delays": [83, 88, 64, 78],
+            "trials": [
+                {
+                    "concurrency": 2,
+                    "elapsedMs": 177.37906000000112,
+                    "peak": 2,
+                    "completed": [17, 61, 42, 88],
+                    "records": [
+                        "report-17/batch-10",
+                        "report-61/batch-10",
+                        "report-42/batch-10",
+                        "report-88/batch-10"
+                    ]
+                },
+                {
+                    "concurrency": 1,
+                    "elapsedMs": 331.77739999999903,
+                    "peak": 1,
+                    "completed": [17, 61, 42, 88],
+                    "records": [
+                        "report-17/batch-10",
+                        "report-61/batch-10",
+                        "report-42/batch-10",
+                        "report-88/batch-10"
+                    ]
+                },
+                {
+                    "concurrency": 3,
+                    "elapsedMs": 153.47435099999893,
+                    "peak": 3,
+                    "completed": [42, 17, 61, 88],
+                    "records": [
+                        "report-17/batch-10",
+                        "report-61/batch-10",
+                        "report-42/batch-10",
+                        "report-88/batch-10"
+                    ]
+                },
+                {
+                    "concurrency": 4,
+                    "elapsedMs": 93.23037999999906,
+                    "peak": 4,
+                    "completed": [42, 88, 17, 61],
+                    "records": [
+                        "report-17/batch-10",
+                        "report-61/batch-10",
+                        "report-42/batch-10",
+                        "report-88/batch-10"
+                    ]
+                }
+            ]
+        },
+        {
+            "batch": 11,
+            "delays": [74, 94, 50, 107],
+            "trials": [
+                {
+                    "concurrency": 4,
+                    "elapsedMs": 113.56766399999833,
+                    "peak": 4,
+                    "completed": [42, 17, 61, 88],
+                    "records": [
+                        "report-17/batch-11",
+                        "report-61/batch-11",
+                        "report-42/batch-11",
+                        "report-88/batch-11"
+                    ]
+                },
+                {
+                    "concurrency": 1,
+                    "elapsedMs": 344.0455870000005,
+                    "peak": 1,
+                    "completed": [17, 61, 42, 88],
+                    "records": [
+                        "report-17/batch-11",
+                        "report-61/batch-11",
+                        "report-42/batch-11",
+                        "report-88/batch-11"
+                    ]
+                },
+                {
+                    "concurrency": 2,
+                    "elapsedMs": 207.99417899999935,
+                    "peak": 2,
+                    "completed": [17, 61, 42, 88],
+                    "records": [
+                        "report-17/batch-11",
+                        "report-61/batch-11",
+                        "report-42/batch-11",
+                        "report-88/batch-11"
+                    ]
+                },
+                {
+                    "concurrency": 3,
+                    "elapsedMs": 170.89952799999992,
+                    "peak": 3,
+                    "completed": [42, 17, 61, 88],
+                    "records": [
+                        "report-17/batch-11",
+                        "report-61/batch-11",
+                        "report-42/batch-11",
+                        "report-88/batch-11"
+                    ]
+                }
+            ]
+        },
+        {
+            "batch": 12,
+            "delays": [101, 89, 70, 56],
+            "trials": [
+                {
+                    "concurrency": 2,
+                    "elapsedMs": 183.47411099999954,
+                    "peak": 2,
+                    "completed": [61, 17, 88, 42],
+                    "records": [
+                        "report-17/batch-12",
+                        "report-61/batch-12",
+                        "report-42/batch-12",
+                        "report-88/batch-12"
+                    ]
+                },
+                {
+                    "concurrency": 4,
+                    "elapsedMs": 106.9682300000004,
+                    "peak": 4,
+                    "completed": [88, 42, 61, 17],
+                    "records": [
+                        "report-17/batch-12",
+                        "report-61/batch-12",
+                        "report-42/batch-12",
+                        "report-88/batch-12"
+                    ]
+                },
+                {
+                    "concurrency": 3,
+                    "elapsedMs": 141.59130699999878,
+                    "peak": 3,
+                    "completed": [42, 61, 17, 88],
+                    "records": [
+                        "report-17/batch-12",
+                        "report-61/batch-12",
+                        "report-42/batch-12",
+                        "report-88/batch-12"
+                    ]
+                },
+                {
+                    "concurrency": 1,
+                    "elapsedMs": 334.29063999999926,
+                    "peak": 1,
+                    "completed": [17, 61, 42, 88],
+                    "records": [
+                        "report-17/batch-12",
+                        "report-61/batch-12",
+                        "report-42/batch-12",
+                        "report-88/batch-12"
+                    ]
+                }
+            ]
+        },
+        {
+            "batch": 13,
+            "delays": [100, 62, 52, 86],
+            "trials": [
+                {
+                    "concurrency": 2,
+                    "elapsedMs": 197.427952,
+                    "peak": 2,
+                    "completed": [61, 17, 42, 88],
+                    "records": [
+                        "report-17/batch-13",
+                        "report-61/batch-13",
+                        "report-42/batch-13",
+                        "report-88/batch-13"
+                    ]
+                },
+                {
+                    "concurrency": 3,
+                    "elapsedMs": 149.9487539999991,
+                    "peak": 3,
+                    "completed": [42, 61, 17, 88],
+                    "records": [
+                        "report-17/batch-13",
+                        "report-61/batch-13",
+                        "report-42/batch-13",
+                        "report-88/batch-13"
+                    ]
+                },
+                {
+                    "concurrency": 4,
+                    "elapsedMs": 105.31428799999958,
+                    "peak": 4,
+                    "completed": [42, 61, 88, 17],
+                    "records": [
+                        "report-17/batch-13",
+                        "report-61/batch-13",
+                        "report-42/batch-13",
+                        "report-88/batch-13"
+                    ]
+                },
+                {
+                    "concurrency": 1,
+                    "elapsedMs": 318.3124680000001,
+                    "peak": 1,
+                    "completed": [17, 61, 42, 88],
+                    "records": [
+                        "report-17/batch-13",
+                        "report-61/batch-13",
+                        "report-42/batch-13",
+                        "report-88/batch-13"
+                    ]
+                }
+            ]
+        },
+        {
+            "batch": 14,
+            "delays": [85, 71, 103, 82],
+            "trials": [
+                {
+                    "concurrency": 3,
+                    "elapsedMs": 163.74438999999984,
+                    "peak": 3,
+                    "completed": [61, 17, 42, 88],
+                    "records": [
+                        "report-17/batch-14",
+                        "report-61/batch-14",
+                        "report-42/batch-14",
+                        "report-88/batch-14"
+                    ]
+                },
+                {
+                    "concurrency": 1,
+                    "elapsedMs": 360.516071,
+                    "peak": 1,
+                    "completed": [17, 61, 42, 88],
+                    "records": [
+                        "report-17/batch-14",
+                        "report-61/batch-14",
+                        "report-42/batch-14",
+                        "report-88/batch-14"
+                    ]
+                },
+                {
+                    "concurrency": 4,
+                    "elapsedMs": 111.9664329999996,
+                    "peak": 4,
+                    "completed": [61, 88, 17, 42],
+                    "records": [
+                        "report-17/batch-14",
+                        "report-61/batch-14",
+                        "report-42/batch-14",
+                        "report-88/batch-14"
+                    ]
+                },
+                {
+                    "concurrency": 2,
+                    "elapsedMs": 183.19467900000018,
+                    "peak": 2,
+                    "completed": [61, 17, 88, 42],
+                    "records": [
+                        "report-17/batch-14",
+                        "report-61/batch-14",
+                        "report-42/batch-14",
+                        "report-88/batch-14"
+                    ]
+                }
+            ]
+        },
+        {
+            "batch": 15,
+            "delays": [113, 88, 93, 84],
+            "trials": [
+                {
+                    "concurrency": 3,
+                    "elapsedMs": 180.84106699999938,
+                    "peak": 3,
+                    "completed": [61, 42, 17, 88],
+                    "records": [
+                        "report-17/batch-15",
+                        "report-61/batch-15",
+                        "report-42/batch-15",
+                        "report-88/batch-15"
+                    ]
+                },
+                {
+                    "concurrency": 4,
+                    "elapsedMs": 118.86586699999862,
+                    "peak": 4,
+                    "completed": [88, 61, 42, 17],
+                    "records": [
+                        "report-17/batch-15",
+                        "report-61/batch-15",
+                        "report-42/batch-15",
+                        "report-88/batch-15"
+                    ]
+                },
+                {
+                    "concurrency": 2,
+                    "elapsedMs": 205.72519900000043,
+                    "peak": 2,
+                    "completed": [61, 17, 42, 88],
+                    "records": [
+                        "report-17/batch-15",
+                        "report-61/batch-15",
+                        "report-42/batch-15",
+                        "report-88/batch-15"
+                    ]
+                },
+                {
+                    "concurrency": 1,
+                    "elapsedMs": 412.90812800000094,
+                    "peak": 1,
+                    "completed": [17, 61, 42, 88],
+                    "records": [
+                        "report-17/batch-15",
+                        "report-61/batch-15",
+                        "report-42/batch-15",
+                        "report-88/batch-15"
+                    ]
+                }
+            ]
+        },
+        {
+            "batch": 16,
+            "delays": [56, 86, 76, 109],
+            "trials": [
+                {
+                    "concurrency": 3,
+                    "elapsedMs": 174.97984800000086,
+                    "peak": 3,
+                    "completed": [17, 42, 61, 88],
+                    "records": [
+                        "report-17/batch-16",
+                        "report-61/batch-16",
+                        "report-42/batch-16",
+                        "report-88/batch-16"
+                    ]
+                },
+                {
+                    "concurrency": 1,
+                    "elapsedMs": 348.57441199999994,
+                    "peak": 1,
+                    "completed": [17, 61, 42, 88],
+                    "records": [
+                        "report-17/batch-16",
+                        "report-61/batch-16",
+                        "report-42/batch-16",
+                        "report-88/batch-16"
+                    ]
+                },
+                {
+                    "concurrency": 4,
+                    "elapsedMs": 115.75712899999962,
+                    "peak": 4,
+                    "completed": [17, 42, 61, 88],
+                    "records": [
+                        "report-17/batch-16",
+                        "report-61/batch-16",
+                        "report-42/batch-16",
+                        "report-88/batch-16"
+                    ]
+                },
+                {
+                    "concurrency": 2,
+                    "elapsedMs": 205.0623340000002,
+                    "peak": 2,
+                    "completed": [17, 61, 42, 88],
+                    "records": [
+                        "report-17/batch-16",
+                        "report-61/batch-16",
+                        "report-42/batch-16",
+                        "report-88/batch-16"
+                    ]
+                }
+            ]
+        },
+        {
+            "batch": 17,
+            "delays": [89, 102, 78, 83],
+            "trials": [
+                {
+                    "concurrency": 4,
+                    "elapsedMs": 110.34616200000164,
+                    "peak": 4,
+                    "completed": [42, 88, 17, 61],
+                    "records": [
+                        "report-17/batch-17",
+                        "report-61/batch-17",
+                        "report-42/batch-17",
+                        "report-88/batch-17"
+                    ]
+                },
+                {
+                    "concurrency": 2,
+                    "elapsedMs": 196.61566999999923,
+                    "peak": 2,
+                    "completed": [17, 61, 42, 88],
+                    "records": [
+                        "report-17/batch-17",
+                        "report-61/batch-17",
+                        "report-42/batch-17",
+                        "report-88/batch-17"
+                    ]
+                },
+                {
+                    "concurrency": 3,
+                    "elapsedMs": 171.39068000000043,
+                    "peak": 3,
+                    "completed": [42, 17, 61, 88],
+                    "records": [
+                        "report-17/batch-17",
+                        "report-61/batch-17",
+                        "report-42/batch-17",
+                        "report-88/batch-17"
+                    ]
+                },
+                {
+                    "concurrency": 1,
+                    "elapsedMs": 375.9606189999995,
+                    "peak": 1,
+                    "completed": [17, 61, 42, 88],
+                    "records": [
+                        "report-17/batch-17",
+                        "report-61/batch-17",
+                        "report-42/batch-17",
+                        "report-88/batch-17"
+                    ]
+                }
+            ]
+        },
+        {
+            "batch": 18,
+            "delays": [64, 67, 102, 100],
+            "trials": [
+                {
+                    "concurrency": 4,
+                    "elapsedMs": 107.52538099999947,
+                    "peak": 4,
+                    "completed": [17, 61, 88, 42],
+                    "records": [
+                        "report-17/batch-18",
+                        "report-61/batch-18",
+                        "report-42/batch-18",
+                        "report-88/batch-18"
+                    ]
+                },
+                {
+                    "concurrency": 3,
+                    "elapsedMs": 175.1450330000007,
+                    "peak": 3,
+                    "completed": [17, 61, 42, 88],
+                    "records": [
+                        "report-17/batch-18",
+                        "report-61/batch-18",
+                        "report-42/batch-18",
+                        "report-88/batch-18"
+                    ]
+                },
+                {
+                    "concurrency": 2,
+                    "elapsedMs": 178.99533699999847,
+                    "peak": 2,
+                    "completed": [17, 61, 42, 88],
+                    "records": [
+                        "report-17/batch-18",
+                        "report-61/batch-18",
+                        "report-42/batch-18",
+                        "report-88/batch-18"
+                    ]
+                },
+                {
+                    "concurrency": 1,
+                    "elapsedMs": 351.1665069999999,
+                    "peak": 1,
+                    "completed": [17, 61, 42, 88],
+                    "records": [
+                        "report-17/batch-18",
+                        "report-61/batch-18",
+                        "report-42/batch-18",
+                        "report-88/batch-18"
+                    ]
+                }
+            ]
+        },
+        {
+            "batch": 19,
+            "delays": [115, 104, 71, 50],
+            "trials": [
+                {
+                    "concurrency": 3,
+                    "elapsedMs": 134.39009799999985,
+                    "peak": 3,
+                    "completed": [42, 61, 17, 88],
+                    "records": [
+                        "report-17/batch-19",
+                        "report-61/batch-19",
+                        "report-42/batch-19",
+                        "report-88/batch-19"
+                    ]
+                },
+                {
+                    "concurrency": 1,
+                    "elapsedMs": 359.01729500000147,
+                    "peak": 1,
+                    "completed": [17, 61, 42, 88],
+                    "records": [
+                        "report-17/batch-19",
+                        "report-61/batch-19",
+                        "report-42/batch-19",
+                        "report-88/batch-19"
+                    ]
+                },
+                {
+                    "concurrency": 2,
+                    "elapsedMs": 185.9065849999988,
+                    "peak": 2,
+                    "completed": [61, 17, 88, 42],
+                    "records": [
+                        "report-17/batch-19",
+                        "report-61/batch-19",
+                        "report-42/batch-19",
+                        "report-88/batch-19"
+                    ]
+                },
+                {
+                    "concurrency": 4,
+                    "elapsedMs": 125.05942900000082,
+                    "peak": 4,
+                    "completed": [88, 42, 61, 17],
+                    "records": [
+                        "report-17/batch-19",
+                        "report-61/batch-19",
+                        "report-42/batch-19",
+                        "report-88/batch-19"
+                    ]
+                }
+            ]
+        },
+        {
+            "batch": 20,
+            "delays": [83, 63, 62, 88],
+            "trials": [
+                {
+                    "concurrency": 4,
+                    "elapsedMs": 95.05675599999813,
+                    "peak": 4,
+                    "completed": [42, 61, 17, 88],
+                    "records": [
+                        "report-17/batch-20",
+                        "report-61/batch-20",
+                        "report-42/batch-20",
+                        "report-88/batch-20"
+                    ]
+                },
+                {
+                    "concurrency": 2,
+                    "elapsedMs": 181.69931999999972,
+                    "peak": 2,
+                    "completed": [61, 17, 42, 88],
+                    "records": [
+                        "report-17/batch-20",
+                        "report-61/batch-20",
+                        "report-42/batch-20",
+                        "report-88/batch-20"
+                    ]
+                },
+                {
+                    "concurrency": 1,
+                    "elapsedMs": 317.03917499999807,
+                    "peak": 1,
+                    "completed": [17, 61, 42, 88],
+                    "records": [
+                        "report-17/batch-20",
+                        "report-61/batch-20",
+                        "report-42/batch-20",
+                        "report-88/batch-20"
+                    ]
+                },
+                {
+                    "concurrency": 3,
+                    "elapsedMs": 160.17704500000036,
+                    "peak": 3,
+                    "completed": [61, 42, 17, 88],
+                    "records": [
+                        "report-17/batch-20",
+                        "report-61/batch-20",
+                        "report-42/batch-20",
+                        "report-88/batch-20"
+                    ]
+                }
+            ]
+        }
+    ]
+}

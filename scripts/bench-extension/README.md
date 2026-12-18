@@ -1,0 +1,42 @@
+# Side panel and content script smoke test
+
+The test loads the compiled side panel and the compiled content script over loopback HTTP in a new headless Chromium profile. Three local pages contain distinct links. The test runs their normal UI and DOM code. Test doubles supply Chrome runtime messaging, storage, tabs and windows. The Jev API request is intercepted and answered locally with a deterministic fixture. Other off-machine HTTP requests are blocked.
+
+This verifies the compiled interaction logic in Chromium. It does not validate extension installation, permissions, the MV3 service worker, isolated-world behavior, Chrome's actual sender identity, network transport, model quality or real sites. The harness never loads an extension, touches a user profile or asks for a credential.
+
+## Run
+
+Build the extension with `PAGE_AGENT_STANDALONE=1 npm run build:ext` from the checked-out Page Agent root. From this test folder, use Node 24 and a resolvable Playwright package (tested with 1.62.1). The executable defaults to `/usr/bin/chromium`. Pass the compiled output directory as the first argument if the checkout is elsewhere.
+
+```sh
+CHROMIUM_PATH=/usr/bin/chromium node smoke.mjs ../../packages/extension/.output/chrome-mv3
+```
+
+An optional `SCREENSHOT=1` captures the synthetic review panel to `review.png`. `PREPARE=1` checks content-script behavior and panel startup without running the UI flow. Use the default mode for the full test. A failed assertion or unexpected page exception exits nonzero.
+
+## What passes through the compiled code
+
+- Content targets are found by visible label. Fixtures cover duplicates, hidden links, URL and deadline mismatches, a changed destination, a missing preview and a reused confirmation.
+- The side panel selects two of three pages. With Jev disabled, one target is local and one is unresolved. An opt-in search sends the unresolved page's labels and goal to a local stub. The fixture responds with the Costs label. The runner checks request scope, secret omission from page messages and local storage, and explicit link approval. It then changes a second preview's destination and expects verification to fail before creating a tab.
+- A UI test toggles the experimental fast-click setting and checks the saved value in mock storage. A separate content-script test dispatches a synthetic PAGE_CONTROL command with fast mode enabled, using the real extracted DOM indices. It checks text entry, a delayed form update, a covered control, a hover-triggered overlay and a detached button. These checks do not test the background transport or a live agent.
+
+All timings in screenshots include local stubs. They are not provider or application benchmarks.
+
+## Paired single-click benchmark
+
+Run separately with Node 24 and Playwright. This uses only `click-benchmark.mjs`, `mock.mjs`, and an existing build. The page and all requests are local Playwright fixtures. The existing recorded run in `click-results.json` contains the SHA-256 of the tested content bundle, environment versions, per-call times, indices, counter checks and paired summaries.
+
+```sh
+node click-benchmark.mjs ../../packages/extension/.output/chrome-mv3 click-rerun.json
+```
+
+One warm page contains a button and an output. The button synchronously sets `aria-busy`, then updates the output and clears busy after a programmed 110 ms. Both modes execute the compiled content-script handler for `PAGE_CONTROL / click_element`. They use the same button index, measured with `performance.now()` inside Chromium. Each mode gets one excluded warm-up. Order alternates over ten pairs. Every operation must issue exactly one click, yield exactly one expected update and finish with busy cleared, or the run fails.
+
+| Duration from local dispatch | Normal p50 |  Fast p50 |
+| ---------------------------- | ---------: | --------: |
+| Until the DOM update         |  511.85 ms | 110.90 ms |
+| Until the handler replies    |  601.70 ms | 191.45 ms |
+
+All 20 measured calls passed. For the full handler response, the median within-pair ratio of normal time to fast time was 3.14x and the median within-pair saving was 410.25 ms. Each p50 averages the fifth and sixth sorted observations. Dispatch-to-click timing is included only as a diagnostic. It excludes the update itself and can approach the browser clock resolution.
+
+This is a content-handler microbenchmark with mocked message delivery. It excludes DOM indexing, real extension IPC, side-panel and remote-controller waits (including any one-second wait), core-loop waits, inference and actual site latency. It does not establish an end-to-end speedup or readiness on slower applications.

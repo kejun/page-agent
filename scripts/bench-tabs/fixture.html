@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en">
+	<meta charset="utf-8" />
+	<link rel="icon" href="data:," />
+	<title>Report __ID__</title>
+	<main data-tab="__ID__">
+		<h1>Report __ID__</h1>
+		<label>Batch <input type="number" /></label>
+		<button>Load</button>
+		<output></output>
+	</main>
+	<script>
+		const tab = document.querySelector('main').dataset.tab
+		const output = document.querySelector('output')
+		document.querySelector('button').onclick = async () => {
+			output.dataset.state = 'loading'
+			output.textContent = ''
+			try {
+				const batch = document.querySelector('input').value
+				const response = await fetch('/records/' + tab + '?batch=' + batch, { cache: 'no-store' })
+				if (!response.ok) throw new Error('Request failed: ' + response.status)
+				output.textContent = (await response.json()).record
+				output.dataset.state = 'ready'
+			} catch (error) {
+				output.textContent = error.message
+				output.dataset.state = 'error'
+			}
+		}
+	</script>
+</html>
