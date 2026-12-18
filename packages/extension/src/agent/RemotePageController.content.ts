@@ -5,8 +5,11 @@ import { PageController } from '@page-agent/page-controller'
 
 import { withClickSettlement } from './clickSettlement'
 import { watchMaskState } from './maskState'
+import { NativeMouseBridge } from './nativeMouse.content'
 
 export function initPageController() {
+	const nativeMouse = new NativeMouseBridge()
+	let generation = 0
 	let pageController: PageController | null = null
 	let snapshot: { id: string; url: string } | undefined
 	window.addEventListener('pagehide', () => {
@@ -60,6 +63,11 @@ export function initPageController() {
 	})
 
 	chrome.runtime.onMessage.addListener((message, sender, sendResponse): true | undefined => {
+		if (message.type === 'NATIVE_MOUSE_CHECK') {
+			if (sender.id !== chrome.runtime.id || sender.tab) return
+			nativeMouse.verify(message.token, message.stage).then(sendResponse)
+			return true
+		}
 		if (message.type !== 'PAGE_CONTROL') {
 			// sendResponse({
 			// 	success: false,
@@ -80,6 +88,19 @@ export function initPageController() {
 		}
 		const pc = getPC()
 		const fastClicks = message.fastClicks === true
+		const seq = ++generation
+		const token =
+			sender.id === chrome.runtime.id &&
+			!sender.tab &&
+			message.snapshotId &&
+			typeof message.nativeToken === 'string'
+				? message.nativeToken
+				: undefined
+		const current = () =>
+			seq === generation &&
+			!!snapshot &&
+			snapshot.id === message.snapshotId &&
+			snapshot.url === location.href
 		let result: Promise<unknown>
 
 		switch (action) {
@@ -102,12 +123,19 @@ export function initPageController() {
 			case 'click_element': {
 				// Use the same indexed controller for both modes. Do not mutate its
 				// config or let extra positional payload arguments opt in.
-				const click = () => pc.clickElement(payload?.[0], fastClicks)
+				const click = () =>
+					token
+						? nativeMouse.run(token, current, (recovery) =>
+								pc.clickElement(payload?.[0], fastClicks, recovery)
+							)
+						: pc.clickElement(payload?.[0], fastClicks)
 				result = withClickSettlement(click, fastClicks)
 				break
 			}
 			case 'hover_element':
-				result = pc.hoverElement(payload?.[0])
+				result = token
+					? nativeMouse.run(token, current, (recovery) => pc.hoverElement(payload?.[0], recovery))
+					: pc.hoverElement(payload?.[0])
 				break
 			case 'input_text':
 				result = pc.inputText(payload?.[0], payload?.[1], fastClicks)

@@ -18,6 +18,14 @@ To use other existing pages, click **Current tab**. The picker reads eligible ta
 
 Ordinary chat can read the web tab where you start the task, including a pinned tab. If that tab has no receiver after an extension update, the side panel can use Chrome’s `scripting` permission to load the bundled content script into the active HTTP(S) page. Recovery checks the tab, window and URL and retries the observation once. It never repeats a click or a form submission. This uses the extension’s existing site access.
 
+## Native mouse fallback
+
+The standalone extension requests Chrome's `debugger` permission at installation. Chrome may display a debugging banner during use. **Settings → Advanced → Native mouse fallback** defaults to on. Turning it off prevents new debugger attachments for this feature. The permission remains in the manifest.
+
+For a side-panel click or hover, the controller can try three local synthetic hovers to reveal the same indexed target before any press. If the control still needs a browser hover, the extension can briefly attach to the active HTTP(S) tab of the focused window. The only command is `Input.dispatchMouseEvent`. The content script checks the original document, control and hit point again after the move. A hover sends no press. A click sends at most one press and release. The fallback does not focus a background tab, guess a missing index or replay a press with an unknown outcome.
+
+The extension does not open a debugging port. The chat provider, Jev and external callers receive no debugging interface or mouse coordinates from this feature. The switch is stored locally, and action results can indicate that the fallback was used.
+
 ## Optional site guidance and local clipboard review
 
 When **Read llms.txt** is enabled, the extension can request `/llms.txt` from the current origin without credentials or a referrer. It rejects redirects and HTML fallbacks. Up to 1,000 characters of accepted plain text or Markdown can be included in chat requests. Treat site guidance as untrusted.

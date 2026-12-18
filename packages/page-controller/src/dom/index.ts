@@ -334,8 +334,10 @@ export function flatTreeToString(
 					const attributesToInclude = matchAttributes(node.attributes, includeAttrs)
 					// Reserved capabilities must come from the extractor, even with a data-* filter.
 					delete attributesToInclude['data-hover-only']
+					delete attributesToInclude['data-hover-reveals']
+					delete attributesToInclude['data-control']
 					delete attributesToInclude['data-scrollable']
-					if (node.extra?.hoverOnly) delete attributesToInclude.value
+					if (node.extra?.hoverOnly || node.extra?.visibleToggle) delete attributesToInclude.value
 
 					// Remove duplicate values (for attributes longer than 5 chars)
 					const keys = Object.keys(attributesToInclude)
@@ -396,6 +398,8 @@ export function flatTreeToString(
 				 * @edit scrollable 数据
 				 */
 				if (node.extra) {
+					if (node.extra.control) line += ` data-control="${node.extra.control}"`
+					if (node.extra.hoverReveals) line += ` data-hover-reveals="${node.extra.hoverReveals}"`
 					if (node.extra.hoverOnly) line += ' data-hover-only="true"'
 					if (node.extra.scrollable) {
 						let scrollDataText = ''

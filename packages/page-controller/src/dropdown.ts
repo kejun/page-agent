@@ -92,9 +92,117 @@ export function clickSurface(element: HTMLElement): HTMLElement {
 	return selector
 }
 
+const unavailable =
+	':disabled, [disabled], [inert], [hidden], [aria-disabled="true"], [aria-hidden="true"]'
+
+/** A label and its own native toggle can be indexed separately. Never
+ * substitute a different input, including one named by a mismatched for=. */
+function ownsCheckable(element: HTMLElement, hit: Element): boolean {
+	if (!hit.matches('input[type="checkbox"], input[type="radio"]')) return false
+	const label = hit.closest('label')
+	return !!(
+		label &&
+		(element === hit || element === label) &&
+		label.control === hit &&
+		!hit.closest(unavailable) &&
+		[hit, label].every(
+			(part) =>
+				!part.matches('[data-page-agent-not-interactive], [contenteditable]') &&
+				(!part.hasAttribute('role') || part.getAttribute('role') === hit.getAttribute('type'))
+		) &&
+		label.querySelectorAll(separateAction).length === 1
+	)
+}
+
+function painted(color: string): boolean {
+	return !!color && color !== 'transparent' && !/^rgba\(.*,\s*0\)$|\/\s*0%?\)$/.test(color)
+}
+
+/** A styled toggle puts its transparent input on top of a painted box.
+ * The box may be a sibling (Ant 4/5) or the wrapper itself (Ant 6). Keep
+ * the original hit for dispatch and require the same point on every check. */
+export function isVisibleCheckable(
+	element: HTMLElement,
+	hit: Element,
+	x: number,
+	y: number
+): boolean {
+	if (!ownsCheckable(element, hit)) return false
+	const view = hit.ownerDocument.defaultView
+	if (
+		!view ||
+		view.getComputedStyle(hit).opacity !== '0' ||
+		!hit.checkVisibility({ checkVisibilityCSS: true })
+	)
+		return false
+
+	return [hit.nextElementSibling, hit.parentElement].some((box) => {
+		if (
+			!box ||
+			box.matches('label, [hidden]') ||
+			!box.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })
+		)
+			return false
+		const rect = box.getBoundingClientRect()
+		if (x < rect.left || x >= rect.right || y < rect.top || y >= rect.bottom) return false
+		const style = view.getComputedStyle(box)
+		return (
+			parseFloat(style.borderTopWidth) > 0 &&
+			(painted(style.borderTopColor) || painted(style.backgroundColor))
+		)
+	})
+}
+
+/** Some widgets repeat the same action on the only child. Require the
+ * identity of the action to agree, not just a matching ARIA role. */
+function sharesButton(element: HTMLElement, action: Element): boolean {
+	if (
+		!action.matches('[role="button"]') ||
+		action.parentElement !== element ||
+		element.childElementCount !== 1 ||
+		action.closest(unavailable) ||
+		action.matches('[contenteditable], [onclick], [data-page-agent-not-interactive]') ||
+		element.querySelectorAll(separateAction).length !== 1
+	)
+		return false
+
+	// A non-focusable SVG icon can repeat its owner's accessible name.
+	if (element.matches('button, [role="button"]') && action.matches('span:not([tabindex])')) {
+		const name = element.getAttribute('aria-label')?.trim().toLowerCase()
+		return (
+			!!name &&
+			name === action.getAttribute('aria-label')?.trim().toLowerCase() &&
+			!element.textContent?.trim() &&
+			!(action as HTMLElement).onclick &&
+			action.childElementCount === 1 &&
+			!!action.firstElementChild?.matches('svg[aria-hidden="true"][focusable="false"]')
+		)
+	}
+
+	// Confirm a numbered item against the current page's localized label.
+	if (
+		!element.matches('li[title]:not([role])') ||
+		!action.matches('a:not([href])[tabindex="0"]') ||
+		!/^\d+$/.test(element.title) ||
+		element.textContent?.trim() !== element.title ||
+		action.textContent?.trim() !== element.title
+	)
+		return false
+	const current = element.parentElement?.querySelector(
+		':scope > li > a[aria-current="page"][aria-label]'
+	)
+	const name = current?.getAttribute('aria-label')
+	return (
+		!!name &&
+		/\d/.test(name) &&
+		action.getAttribute('aria-label') === name.replace(/\d+/, element.title)
+	)
+}
+
 export function guardNestedAction(element: HTMLElement, hit: Element): void {
 	const action = hit.closest(separateAction)
 	if (action && action !== element && element.contains(action)) {
+		if (ownsCheckable(element, hit) || sharesButton(element, action)) return
 		throw new Error('Target contains a separate control. Choose its own index.')
 	}
 }

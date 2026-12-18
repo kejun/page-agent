@@ -8,6 +8,13 @@ import {
 
 // Only translate status strings. Keep page labels and text excerpts verbatim.
 const messages: Record<string, string> = {
+	'Native mouse fallback is off. No press was sent.':
+		'原生鼠标兜底已关闭，未按下鼠标。可在「设置 → 高级设置」中开启。',
+	'Native mouse outcome unknown. Verify the page before any further action.':
+		'原生鼠标操作的结果不确定，请核对页面，避免重复操作。',
+	'Native mouse stopped after 3 failed reveals. Check the active tab, target and debugger availability.':
+		'连续 3 次模拟悬停后仍未显示，原生鼠标未能操作。请检查当前标签页、控件及调试权限。',
+
 	[repeatWarning.slice('❌'.length).trim()]: '已跳过重复操作，未再次触发控件。',
 	[pageChanged.slice('❌'.length).trim()]: '操作前页面已变化，已跳过本次操作。',
 	['Error: ' + pageChangedStopped]: '操作前页面连续变化，已停止。请等页面稳定后再试。',
@@ -126,6 +133,8 @@ export function taskMessage(message: string, zh: boolean): string {
 	if (invalid) return `当前页面无法定位控件 [${invalid[1]}]，未执行操作。`
 	const fail = /^Failed to (?:click|hover) element: Error: (.*)$/.exec(message)?.[1]
 	if (fail) {
+		if (fail.startsWith('Activation observed during hover.'))
+			return '悬停时已检测到按下或点击，未追加点击。请核对页面结果。'
 		if (fail.startsWith('Click target is still transparent.'))
 			return '模拟悬停后控件仍未显示，未触发点击。请在任务停止后，把鼠标移到对应区域，查看是否出现该控件。'
 		if (fail === 'Click target is not visible')

@@ -27,6 +27,8 @@ import { Input } from '@/components/ui/input'
 import { Switch } from '@/components/ui/switch'
 import { useLocale } from '@/lib/locale'
 
+import { useNativeMouseSetting } from './useNativeMouseSetting'
+
 interface ConfigPanelProps {
 	config: ExtConfig
 	jev: JevSettings
@@ -188,6 +190,7 @@ export function ConfigPanel({ config, jev, jevError, onSave, onClose, onClear }:
 	const setAcc = (value: JevSettings) => setEdit({ base: jev, value })
 	const [keyEdited, setKeyEdited] = useState(false)
 	const [advanced, setAdvanced] = useState(false)
+	const nativeMouse = useNativeMouseSetting()
 	const [saving, setSaving] = useState(false)
 	const [cleared, setCleared] = useState(false)
 	const [error, setError] = useState('')
@@ -238,6 +241,7 @@ export function ConfigPanel({ config, jev, jevError, onSave, onClose, onClear }:
 		}
 		setSaving(true)
 		try {
+			await nativeMouse.save()
 			await onSave(
 				{
 					...draft,
@@ -485,6 +489,23 @@ export function ConfigPanel({ config, jev, jevError, onSave, onClose, onClear }:
 								)}
 								checked={!!draft.fastClicks}
 								onChange={(fastClicks) => patch({ fastClicks })}
+							/>
+							<Option
+								label={t('Native mouse fallback', '原生鼠标兜底')}
+								description={
+									nativeMouse.error
+										? t(
+												'Could not load this setting. Reopen Settings to try again.',
+												'此项读取失败，请重新打开设置。'
+											)
+										: t(
+												'Use Chrome’s debugger for native mouse input only after three consecutive safe attempts fail on the same control.',
+												'同一控件连续 3 次安全模拟失败后，才会按需通过 Chrome 调试器发送原生鼠标事件。'
+											)
+								}
+								checked={nativeMouse.enabled}
+								onChange={nativeMouse.change}
+								disabled={!nativeMouse.ready || saving}
 							/>
 							<Option
 								label={t('Let chat read multiple tabs', '允许聊天模型同时读取多个页面')}

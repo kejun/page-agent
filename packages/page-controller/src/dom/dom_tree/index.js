@@ -20,7 +20,8 @@
  * @edit make sure attributes exist for interactive candidates.
  * @edit fix "aria-*" attributes check
  */
-import { clickSurface } from '../../dropdown'
+import { clickSurface, isVisibleCheckable } from '../../dropdown'
+import { hoverTarget, isSelectClear } from '../hoverReveal'
 
 export default (
 	args = {
@@ -690,6 +691,104 @@ export default (
 			style?.visibility !== 'hidden' &&
 			style?.display !== 'none'
 		)
+	}
+
+	// A delegated click listener may be invisible in an isolated world. For a
+	// scrollable list, only lift a single full-row pointer label to its own li.
+	// Never substitute the scroll container, a nested button or part of a row.
+	function isPointerRow(row) {
+		if (row.childElementCount !== 1 || !row.parentElement?.matches('ul,ol')) return false
+		const column = row.parentElement
+		const overflow = getCachedComputedStyle(column).overflowY
+		// Some virtual columns only switch from hidden to auto on :hover.
+		if (
+			overflow !== 'auto' &&
+			overflow !== 'scroll' &&
+			!(overflow === 'hidden' && column.scrollHeight > column.clientHeight)
+		)
+			return false
+		const label = row.firstElementChild
+		if (
+			!label.matches('div,span') ||
+			label.childElementCount ||
+			!label.textContent.trim() ||
+			label.textContent.trim() !== row.textContent.trim() ||
+			isInteractiveCandidate(label) ||
+			label.matches('[aria-hidden="true"],[aria-disabled="true"],[contenteditable],[inert]') ||
+			getCachedComputedStyle(label).cursor !== 'pointer' ||
+			!isPainted(label)
+		)
+			return false
+		const outer = getCachedBoundingRect(row)
+		const inner = getCachedBoundingRect(label)
+		return inner.width >= outer.width * 0.9 && inner.height >= outer.height * 0.9
+	}
+
+	// Require matching component structure, not just a generic role, icon or
+	// class substring. These are candidate surfaces, not proof of a callback.
+	function compositeControl(node) {
+		if (node.localName === 'li') return isPointerRow(node) ? 'row' : null
+		if (
+			!/-(?:image|avatar|message-notice|notification-notice|drawer-mask)(?:\s|$)/.test(
+				node.className
+			)
+		)
+			return null
+		const parent = node.parentElement
+		const first = node.firstElementChild
+		for (const name of node.classList) {
+			if (
+				name.endsWith('-image') &&
+				first?.localName === 'img' &&
+				!first.matches('[aria-hidden="true"]') &&
+				isPainted(first)
+			) {
+				const mask = first.nextElementSibling
+				if (
+					mask?.classList.contains(name + '-mask') &&
+					getCachedComputedStyle(mask).cursor === 'pointer'
+				)
+					return 'image-preview'
+			}
+			if (
+				name.endsWith('-avatar') &&
+				parent?.classList.contains(name + '-group') &&
+				node.previousElementSibling?.classList.contains(name) &&
+				/^\+\d+$/.test(node.textContent.trim())
+			)
+				return 'overflow'
+			if (
+				/-(?:message|notification)-notice$/.test(name) &&
+				first &&
+				(first.classList.contains(name + '-content') || first.classList.contains(name + '-title'))
+			)
+				return 'notice'
+			if (
+				name.endsWith('-drawer-mask') &&
+				parent?.classList.contains(name.slice(0, -'-mask'.length)) &&
+				parent.classList.contains(name.slice(0, -'-mask'.length) + '-open') &&
+				!node.childNodes.length &&
+				['fixed', 'absolute'].includes(getCachedComputedStyle(node).position)
+			) {
+				const dialog = parent.querySelector('[role="dialog"][aria-modal="true"]')
+				if (
+					!dialog ||
+					dialog.closest('[aria-hidden="true"],[inert]') ||
+					!isElementVisible(dialog) ||
+					!isPainted(dialog)
+				)
+					continue
+				const box = getCachedBoundingRect(node)
+				if (
+					node.ownerDocument.elementFromPoint(
+						box.left + box.width / 2,
+						box.top + box.height / 2
+					) === node
+				)
+					return 'backdrop'
+			}
+		}
+		return null
 	}
 
 	/**
@@ -1426,7 +1525,7 @@ export default (
 		if (!nodeData.isInteractive) return false // Not interactive, definitely don't highlight
 
 		let shouldHighlight = false
-		if (!isParentHighlighted) {
+		if (!isParentHighlighted || extraData.get(node)?.control === 'clear') {
 			// Parent wasn't highlighted, this interactive node can be highlighted.
 			shouldHighlight = true
 		} else {
@@ -1498,9 +1597,22 @@ export default (
 		/**
 		 * @edit exclude aria-hidden elements
 		 */
-		if (node.getAttribute && node.getAttribute('aria-hidden') === 'true') {
-			return null // Skip this node and its children
-		}
+		// Some Select implementations hide the clear affordance from accessibility
+		// APIs even while it is visibly painted. Only admit the actual hit surface.
+		const hidden = node.getAttribute?.('aria-hidden') === 'true'
+		if (
+			hidden &&
+			!(
+				isSelectClear(node) &&
+				!node.closest('[inert],[aria-disabled="true"],:disabled') &&
+				isPainted(node) &&
+				isTopElement(node, true) &&
+				getCachedComputedStyle(node).cursor === 'pointer' &&
+				node.childElementCount === 1 &&
+				node.firstElementChild?.matches('[role="img"]')
+			)
+		)
+			return null
 
 		// Special handling for root node (body)
 		if (node === document.body) {
@@ -1646,6 +1758,20 @@ export default (
 
 				if (nodeData.isTopElement || isMenuContainer) {
 					nodeData.isInteractive = isInteractiveElement(node)
+					if ((!nodeData.isInteractive || hidden) && !interactiveBlacklist.includes(node)) {
+						const control = hidden ? 'clear' : compositeControl(node)
+						if (
+							control &&
+							!node.closest('[inert],[aria-disabled="true"],:disabled') &&
+							isPainted(node) &&
+							isTopElement(node, true)
+						) {
+							nodeData.isInteractive = true
+							if (control !== 'row') addExtraData(node, { control })
+							if (control === 'image-preview' && node.firstElementChild.alt)
+								nodeData.attributes.alt = node.firstElementChild.alt
+						}
+					}
 					// Full-page reads skip hit testing. Keep offscreen document controls, but
 					// omit values and labels of controls clipped inside a nested pane.
 					if (nodeData.isInteractive && viewportExpansion === -1) {
@@ -1660,8 +1786,17 @@ export default (
 						try {
 							const surface = clickSurface(node)
 							if (surface === node || !isPainted(surface)) {
-								if (isTopElement(node, true)) addExtraData(node, { hoverOnly: true })
-								else nodeData.isInteractive = false
+								if (!isTopElement(node, true)) nodeData.isInteractive = false
+								else {
+									// Keep the input's hidden value private even when its painted toggle is usable.
+									const rect = getCachedBoundingRect(node)
+									const x = rect.left + rect.width / 2
+									const y = rect.top + rect.height / 2
+									const visibleToggle =
+										isVisibleCheckable(node, node, x, y) &&
+										node.ownerDocument.elementFromPoint(x, y) === node
+									addExtraData(node, { hoverOnly: !visibleToggle, visibleToggle })
+								}
 							}
 						} catch {
 							nodeData.isInteractive = false
@@ -1669,6 +1804,11 @@ export default (
 					}
 					// Call the dedicated highlighting function
 					nodeWasHighlighted = handleHighlighting(nodeData, node, parentIframe, isParentHighlighted)
+					if (nodeWasHighlighted && !hidden && !extraData.get(node)?.hoverOnly) {
+						const target = hoverTarget(node)
+						if (target)
+							addExtraData(node, { hoverReveals: isSelectClear(target) ? 'clear' : 'stepper' })
+					}
 
 					/**
 					 * @edit direct dom ref
@@ -1691,7 +1831,8 @@ export default (
 		}
 
 		// Process children, with special handling for iframes and rich text editors
-		if (node.tagName) {
+		if (hidden) nodeData.attributes = {}
+		if (node.tagName && !hidden) {
 			const tagName = node.tagName.toLowerCase()
 
 			// Handle iframes

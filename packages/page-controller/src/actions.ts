@@ -3,14 +3,17 @@
  * All rights reserved.
  */
 import type { InteractiveElementDomNode } from './dom/dom_tree/type'
+import { hoverTarget } from './dom/hoverReveal'
 import {
 	checkRow,
 	clickSurface,
 	dropdownPoint,
 	guardNestedAction,
+	isVisibleCheckable,
 	selectorInput,
 	snapshotRow,
 } from './dropdown'
+import { type MouseRecovery, recoverPointer } from './pointerRecovery'
 import {
 	clickPointer,
 	disablePassThrough,
@@ -51,7 +54,8 @@ export function getElementByIndex(
 
 let lastClickedElement: HTMLElement | null = null
 
-function leaveLastClickedElement(next: HTMLElement, preserveFocus: boolean) {
+// Pointer exit must not blur a field. The next press may cancel the focus change.
+function leaveLastClickedElement(next: HTMLElement) {
 	if (lastClickedElement?.contains(next)) return
 	if (lastClickedElement?.isConnected) {
 		const relatedTarget = next
@@ -65,8 +69,6 @@ function leaveLastClickedElement(next: HTMLElement, preserveFocus: boolean) {
 		lastClickedElement.dispatchEvent(
 			new MouseEvent('mouseleave', { bubbles: false, relatedTarget })
 		)
-		// Blur can close a menu or replace its options before the press is delivered.
-		if (!preserveFocus) lastClickedElement.blur()
 		lastClickedElement = null
 	}
 }
@@ -148,13 +150,18 @@ function initialHit(element: HTMLElement, rect: DOMRect, point: ReturnType<typeo
 export async function clickElement(
 	element: HTMLElement,
 	fastClicks = false,
-	indexedInput?: HTMLInputElement
+	indexedInput?: HTMLInputElement,
+	recovery?: MouseRecovery
 ): Promise<void> {
-	await interact(element, 'click', fastClicks, indexedInput)
+	await interact(element, 'click', fastClicks, indexedInput, recovery)
 }
 
-export async function hoverElement(element: HTMLElement): Promise<void> {
-	await interact(element, 'hover', true)
+export async function hoverElement(
+	element: HTMLElement,
+	recovery?: MouseRecovery,
+	holdHover?: (x: number, y: number) => void
+): Promise<void> {
+	await interact(element, 'hover', true, undefined, recovery, holdHover)
 }
 
 /** Lock the point and DOM identities before hover. A press is never retried. */
@@ -162,13 +169,15 @@ async function interact(
 	indexed: HTMLElement,
 	action: 'hover' | 'click',
 	fast: boolean,
-	indexedInput?: HTMLInputElement
+	indexedInput?: HTMLInputElement,
+	recovery?: MouseRecovery,
+	holdHover?: (x: number, y: number) => void
 ) {
 	const route = window.location.href
 	const row = snapshotRow(indexed)
 	if (row) checkRow(indexed, row)
 	const element = clickSurface(indexed)
-	if (!row) leaveLastClickedElement(element, action === 'hover')
+	if (!row) leaveLastClickedElement(element)
 	await scrollIntoViewIfNeeded(element)
 	const frame = element.ownerDocument.defaultView?.frameElement
 	if (frame) await scrollIntoViewIfNeeded(frame)
@@ -181,12 +190,28 @@ async function interact(
 	if (!fast) await waitFor(0.1)
 
 	// Defer leaving a hover-triggered menu until the pointer reaches the next row.
-	if (row) leaveLastClickedElement(element, true)
+	if (row) leaveLastClickedElement(element)
 	await enablePassThrough()
+	// A hover handler can activate an already visible control on its own.
+	// Observe until our first press, including delayed JS reveals and native moves.
+	const doc = indexed.ownerDocument
+	let activated = false
+	const mark = () => {
+		activated = true
+	}
+	const events = ['pointerdown', 'mousedown', 'click']
+	for (const type of events) doc.addEventListener(type, mark, true)
+	const stopWatching = () => {
+		for (const type of events) doc.removeEventListener(type, mark, true)
+	}
 	try {
 		const { hit, x, y } = initialHit(element, rect, point)
 		if (x !== centerX || y !== centerY) await movePointerToElement(element, x, y, true)
+		const reveal = recovery && action === 'hover' ? hoverTarget(indexed) : null
 		const validate = () => {
+			if (activated)
+				throw Error('Activation observed during hover. Verify the page before retrying.')
+			if (recovery && !recovery.isCurrent()) throw Error('Click target changed during observation.')
 			// A SPA can reuse the same element across routes during pointer motion.
 			if (window.location.href !== route) throw new Error('Click target changed after navigation')
 			if (row) checkRow(indexed, row)
@@ -195,7 +220,15 @@ async function interact(
 			if (hit === indexedInput) {
 				if (selectorInput(element) !== hit)
 					throw new Error('Dropdown trigger changed. Observe again.')
-			} else if (hit !== indexed) guardNestedAction(element, hit)
+			} else if (
+				hit !== indexed &&
+				!(
+					reveal &&
+					hit.matches('input[role="combobox"]') &&
+					element.querySelectorAll('input[role="combobox"]').length === 1
+				)
+			)
+				guardNestedAction(element, hit)
 			if (point && !point.label.contains(hit))
 				throw new Error('Dropdown label moved or is covered. Observe the menu again.')
 			if (hitAt(element, x, y, true) !== hit)
@@ -203,14 +236,30 @@ async function interact(
 			// A transparent combobox may receive events through its visible selector.
 			const visibleTarget =
 				hit === indexed ? element : hit === indexedInput ? clickSurface(indexedInput) : hit
-			return visibleTarget.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })
+			return (
+				visibleTarget.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true }) ||
+				isVisibleCheckable(element, hit, x, y)
+			)
 		}
 		const visible = validate()
 		lastClickedElement = element
-		dispatchHover(hit, x, y)
+		if (recovery && (!visible || reveal)) {
+			const outcome = await recoverPointer(
+				recovery,
+				indexed,
+				{ x, y },
+				() => dispatchHover(hit, x, y),
+				validate,
+				reveal
+			)
+			if (outcome === 'native') {
+				if (action === 'hover') holdHover?.(x, y)
+				return
+			}
+		} else dispatchHover(hit, x, y)
 		// Synthetic hover can reveal JS controls but cannot set the browser's CSS :hover state.
 		// Only an initially transparent, hit-tested target may wait for a reveal.
-		if (!visible) {
+		if (!visible && !recovery) {
 			for (const delay of [0.016, 0.032, 0.064, 0.1]) {
 				if (validate()) break
 				await waitFor(delay)
@@ -223,8 +272,10 @@ async function interact(
 		if (action === 'hover') return
 		await clickPointer()
 		if (!validate()) throw new Error('Click target changed on hover')
+		stopWatching()
 		dispatchClick(element, hit, x, y, validate)
 	} finally {
+		stopWatching()
 		await disablePassThrough()
 	}
 	if (!fast) await waitFor(0.2)

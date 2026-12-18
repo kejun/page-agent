@@ -20,7 +20,10 @@ import type { FlatDomTree, InteractiveElementDomNode } from './dom/dom_tree/type
 import { getPageInfo } from './dom/getPageInfo'
 import { type RowSnapshot, checkRow, selectorInput, snapshotRow } from './dropdown'
 import { patchReact } from './patches/react'
+import type { MouseRecovery } from './pointerRecovery'
 import { isAnchorElement } from './utils'
+
+export type { MouseRecovery } from './pointerRecovery'
 
 /**
  * Configuration for PageController
@@ -257,7 +260,11 @@ export class PageController extends EventTarget {
 	/**
 	 * Click element by index
 	 */
-	async clickElement(index: number, fastClicks = this.config.fastClicks): Promise<ActionResult> {
+	async clickElement(
+		index: number,
+		fastClicks = this.config.fastClicks,
+		recovery?: MouseRecovery
+	): Promise<ActionResult> {
 		try {
 			this.assertIndexed()
 			const element = getElementByIndex(this.selectorMap, index)
@@ -267,7 +274,7 @@ export class PageController extends EventTarget {
 			const input = selectorInput(element)
 			const indexedInput =
 				input && Array.from(this.selectorMap.values()).some((node) => node.ref === input)
-			await clickElement(element, fastClicks, indexedInput ? input : undefined)
+			await clickElement(element, fastClicks, indexedInput ? input : undefined, recovery)
 
 			// Handle links that open in new tabs
 			if (isAnchorElement(element) && element.target === '_blank') {
@@ -290,13 +297,13 @@ export class PageController extends EventTarget {
 	}
 
 	/** Hover over an indexed element without pressing, focusing or activating it. */
-	async hoverElement(index: number): Promise<ActionResult> {
+	async hoverElement(index: number, recovery?: MouseRecovery): Promise<ActionResult> {
 		try {
 			this.assertIndexed()
 			const element = getElementByIndex(this.selectorMap, index)
 			const observed = this.dropdownRows.get(index)
 			if (observed) checkRow(element, observed)
-			await hoverElement(element)
+			await hoverElement(element, recovery, (x, y) => this.mask?.holdHover(x, y))
 			return {
 				success: true,
 				message: `✅ Hovered over element (${this.elementTextMap.get(index) ?? index}).`,

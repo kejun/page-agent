@@ -1,6 +1,6 @@
 # One instruction across tabs
 
-Open the Page Agent side panel, type a request and press **Enter**. Use **Shift+Enter** for a new line. The same box handles ordinary chat and short page tasks. For supported tasks, Page Agent runs the pages concurrently, follows each page’s steps in order and shows a result for each page. No site integration, local daemon, CDP connection or debugger permission is required.
+Open the Page Agent side panel, type a request and press **Enter**. Use **Shift+Enter** for a new line. The same box handles ordinary chat and short page tasks. For supported tasks, Page Agent runs the pages concurrently, follows each page’s steps in order and shows a result for each page. No site integration or local daemon is required. The extension now requests Chrome’s `debugger` permission for [native mouse fallback](#native-mouse-fallback).
 
 **Current tab** is the default. Ordinary chat starts with the active page and can follow new tabs opened by the task or its pages. To use pages that were already open, click **Current tab**, select the pages and click **Done**. You can also give starting URLs directly in the request.
 
@@ -43,7 +43,17 @@ Chat compares the current tab, URL, controls, visible text and scroll state with
 
 A scrollable dialog has its own index and remaining distances. The page itself may have no more space below. For example, ask **Scroll inside the open dialog until the next step is visible and read its heading**. The agent can scroll by the remaining CSS pixels. Items are reindexed after every observation.
 
-Both click modes check visibility, disabled controls and the actual pointer target. The agent can hover without pressing. A transparent control marked `data-hover-only` can respond to a JavaScript hover handler. If it remains transparent, the extension stops that interaction. For a CSS-only hover menu, stop the task and move the real pointer over its parent to check the revealed control. The extension does not force hidden controls, attach a debugger or repeat a press to recover a missing result.
+Both click modes verify visibility, disabled state and the actual pointer target. Prefer the named control over its decorative icon. An input over a visible checkbox or radio marker can receive the click when its label and hit point agree. A menu can keep focus until the next press, so moving to an option does not prematurely dismiss the popup.
+
+## Native mouse fallback
+
+**Settings → Advanced → Native mouse fallback** defaults to on. Save to apply a change. Chrome may ask you to accept the debugger permission after updating. Reload the extension and refresh pages opened with the old version. Chrome can display a debugging banner while the fallback runs. Disabling the setting prevents new attachments and leaves the manifest permission in place.
+
+The extension handles three failed attempts to reveal the same control **within one action**. These are local synthetic hovers. They do not press the mouse, consume three model steps or retry a form submission. Visible controls follow the usual path immediately. A `data-hover-reveals` hint identifies a trigger, such as a numeric input with a hidden stepper. Hover once and use the fresh index of the revealed button. Controls marked `data-hover-only` can be handled within the click itself.
+
+If all three attempts fail, a side-panel action can briefly use Chrome’s debugger to move the pointer on the active HTTP(S) tab in the focused window. The controller rechecks the same target before sending at most one press and release. A hover only moves the pointer. The step details indicate when native input was used. No CLI, port or model configuration is needed. A missing index, stale target, blocked control or lost acknowledgement cannot trigger a blind retry. Check the page before repeating an uncertain action. Background tabs continue to use DOM actions without switching focus.
+
+See the [privacy notice](../packages/extension/PRIVACY.md#native-mouse-fallback) and [Ant Design tests](../scripts/bench-antd/README.md) for scope and limitations.
 
 ## Reading messages
 

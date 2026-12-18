@@ -50,7 +50,7 @@ export default defineConfig({
 		name: standalone ? 'Page Agent' : '__MSG_extName__',
 		description: '__MSG_extDescription__',
 		homepage_url: 'https://alibaba.github.io/page-agent/',
-		permissions: ['tabs', 'tabGroups', 'sidePanel', 'storage', 'scripting'],
+		permissions: ['tabs', 'tabGroups', 'sidePanel', 'storage', 'scripting', 'debugger'],
 		host_permissions: ['<all_urls>'],
 		icons: {
 			64: 'assets/page-agent-64.png',

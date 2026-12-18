@@ -151,12 +151,14 @@ function StepCard({ event }: { event: AgentStepEvent }) {
 	const success = answer?.success ?? true
 	const text = answer?.text || action.output || ''
 	const index = event.stepIndex + 1
+	const nativeMouse = action.output?.includes('Native mouse used after 3 failed reveals.')
 	const details = (
 		<Disclosure
 			label={
 				final
 					? t('Answer details', '回答详情')
-					: t(`Step ${index} · ${label}`, `第 ${index} 步 · ${label}`)
+					: t(`Step ${index} · ${label}`, `第 ${index} 步 · ${label}`) +
+						(nativeMouse ? t(' · Native mouse', ' · 原生鼠标') : '')
 			}
 		>
 			{!final && (

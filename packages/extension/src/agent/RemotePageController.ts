@@ -242,12 +242,17 @@ export class RemotePageController {
 			targetTabId,
 			payload,
 			snapshotId: this.snapshotId,
+			...((action === 'click_element' || action === 'hover_element') &&
+				this.snapshotId && {
+					expectedUrl: url,
+					expectedWindowId: this.tabsController.getTrackedTab(targetTabId)?.windowId,
+				}),
 			...(fast && { fastClicks: true }),
 		})
 		if (result?.staleSnapshot === true) {
 			return { success: false, message: this.guard.rejectPageChange() }
 		}
-		this.guard.after(result?.message)
+		this.guard.after(result?.uncertain ? undefined : result?.message)
 		// A navigation can close the response port after an action was dispatched.
 		if (typeof result?.message !== 'string') {
 			return {

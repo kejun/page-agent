@@ -1,6 +1,7 @@
+import { grantNativeMouse } from './nativeMouse.background'
 import { navigable } from './parallel/targets'
 
-interface PageControl {
+export interface PageControl {
 	type: 'PAGE_CONTROL'
 	action: string
 	payload?: unknown
@@ -16,10 +17,12 @@ interface PageControl {
 // already have taken effect by the time its response port closes; never replay it.
 async function forward(message: PageControl, sender: chrome.runtime.MessageSender) {
 	const { action, payload, targetTabId, expectedUrl, expectedWindowId } = message
+	const grant = grantNativeMouse(message, sender)
 	const command = {
 		type: 'PAGE_CONTROL',
 		action,
 		payload,
+		...(grant && { nativeToken: grant.token }),
 		...(message.snapshotId !== undefined && { snapshotId: message.snapshotId }),
 		...(message.fastClicks === true && { fastClicks: true }),
 	}
@@ -37,6 +40,8 @@ async function forward(message: PageControl, sender: chrome.runtime.MessageSende
 			!chrome.scripting?.executeScript
 		)
 			throw error
+	} finally {
+		grant?.revoke()
 	}
 
 	const checkTarget = async () => {

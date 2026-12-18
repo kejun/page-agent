@@ -11,6 +11,7 @@ export class SimulatorMask extends EventTarget {
 	motion: Motion | null = null
 
 	#disposed = false
+	#hover?: AbortController
 	#hideTimer?: number
 	#frame?: number
 
@@ -91,6 +92,7 @@ export class SimulatorMask extends EventTarget {
 		}
 		const enablePassThroughListener = () => {
 			this.wrapper.style.pointerEvents = 'none'
+			this.#hover?.abort()
 		}
 		const disablePassThroughListener = () => {
 			this.wrapper.style.pointerEvents = 'auto'
@@ -208,9 +210,77 @@ export class SimulatorMask extends EventTarget {
 		this.#cursor.style.top = `${this.#currentCursorY}px`
 	}
 
+	// A full-screen hit target would cancel CSS :hover before the next snapshot.
+	// Exclude only the stationary pointer from the mask and consume input there.
+	// Restore the mask on movement, timeout, tab loss or the next action.
+	holdHover(x: number, y: number) {
+		if (!this.shown || this.#disposed || !Number.isFinite(x) || !Number.isFinite(y)) return
+		this.#hover?.abort()
+		const controller = new AbortController()
+		this.#hover = controller
+		const { signal } = controller
+		const release = () => controller.abort()
+		const timeout = window.setTimeout(release, 15000)
+		signal.addEventListener(
+			'abort',
+			() => {
+				window.clearTimeout(timeout)
+				this.wrapper.style.clipPath = ''
+				this.#hover = undefined
+			},
+			{ once: true }
+		)
+		const opts = { signal, capture: true, passive: false }
+		for (const type of ['blur', 'pagehide', 'resize', 'scroll']) {
+			window.addEventListener(type, release, opts)
+		}
+		window.addEventListener(
+			'pointermove',
+			(e) => {
+				if (Math.abs(e.clientX - x) > 1 || Math.abs(e.clientY - y) > 1) release()
+			},
+			opts
+		)
+		const block = (event: Event) => {
+			if (event.target instanceof Node && this.wrapper.contains(event.target)) return
+			// Preserve unrelated keyboard and programmatic clicks elsewhere.
+			if (
+				event instanceof MouseEvent &&
+				(Math.abs(event.clientX - x) > 2 || Math.abs(event.clientY - y) > 2)
+			)
+				return
+			event.preventDefault()
+			event.stopImmediatePropagation()
+			release()
+		}
+		for (const type of [
+			'pointerdown',
+			'mousedown',
+			'touchstart',
+			'click',
+			'contextmenu',
+			'wheel',
+		]) {
+			window.addEventListener(type, block, opts)
+		}
+		const left = Math.floor(x) - 1
+		const top = Math.floor(y) - 1
+		const corners = [
+			[left, top],
+			[left + 3, top],
+			[left + 3, top + 3],
+			[left, top + 3],
+			[left, top],
+		]
+			.map(([a, b]) => a + 'px ' + b + 'px')
+			.join(',')
+		this.wrapper.style.clipPath = 'polygon(evenodd,0 0,100% 0,100% 100%,0 100%,0 0,' + corners + ')'
+	}
+
 	hide() {
 		if (!this.shown || this.#disposed) return
 
+		this.#hover?.abort()
 		this.shown = false
 		this.motion?.fadeOut()
 		this.motion?.pause()
@@ -223,6 +293,7 @@ export class SimulatorMask extends EventTarget {
 	}
 
 	dispose() {
+		this.#hover?.abort()
 		this.#disposed = true
 		window.clearTimeout(this.#hideTimer)
 		if (this.#frame !== undefined) cancelAnimationFrame(this.#frame)
