@@ -26,6 +26,19 @@ import { assert, fetchLlmsTxt, normalizeResponse, suppress, uid, waitFor } from 
 export { tool, type PageAgentTool, type ToolContext } from './tools'
 export type * from './types'
 
+// A new control is rendered as *[index] on the first observation and
+// [index] thereafter. Losing that marker alone is not page progress.
+function unchangedPage(previous: BrowserState, current: BrowserState): boolean {
+	return (
+		previous.url === current.url &&
+		previous.title === current.title &&
+		previous.header === current.header &&
+		previous.footer === current.footer &&
+		(previous.content === current.content ||
+			previous.content.replace(/^([ \t]*)\*(?=\[\d+\]<)/gm, '$1') === current.content)
+	)
+}
+
 export type PageAgentCoreConfig = AgentConfig & { pageController: PageController }
 
 /**
@@ -239,6 +252,7 @@ export class PageAgentCore extends EventTarget {
 		const maxSteps = this.config.maxSteps
 
 		let step = 0
+		let consecutiveWaits = 0
 		let taskResult: ExecutionResult
 		let finalStatus: AgentStatus = 'error'
 
@@ -265,7 +279,22 @@ export class PageAgentCore extends EventTarget {
 
 					console.log(chalk.blue.bold('👀 Observing...'))
 
-					this.#states.browserState = await this.pageController.getBrowserState()
+					const previous = this.#states.browserState
+					const current = await this.pageController.getBrowserState()
+					signal.throwIfAborted()
+					this.#states.browserState = current
+					// Check the result of the last wait before deciding whether another
+					// model call is justified. Page changes and other actions reset the count.
+					if (consecutiveWaits && previous && this.config.maxUnchangedWaits) {
+						if (!unchangedPage(previous, current)) {
+							consecutiveWaits = 0
+							this.#states.totalWaitTime = 0
+						} else if (consecutiveWaits >= this.config.maxUnchangedWaits) {
+							throw new Error(
+								'Page unchanged after repeated waits. Check the page before retrying.'
+							)
+						}
+					}
 					await this.#handleObservations(step)
 
 					// assemble prompts
@@ -298,6 +327,7 @@ export class PageAgentCore extends EventTarget {
 						next_goal: input.next_goal,
 					}
 					const actionName = Object.keys(input.action)[0]
+					consecutiveWaits = actionName === 'wait' ? consecutiveWaits + 1 : 0
 					const action: AgentStepEvent['action'] = {
 						name: actionName,
 						input: input.action[actionName],

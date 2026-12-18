@@ -10,9 +10,14 @@ export default defineContentScript({
 	runAt: 'document_end',
 
 	main() {
+		// Static installation can race a recovery after the extension is reloaded.
+		// Share the marker only inside this extension's isolated world.
+		const world = globalThis as typeof globalThis & { __pageAgentReceiver?: typeof chrome.runtime }
+		if (world.__pageAgentReceiver === chrome.runtime) return
 		console.debug(`${DEBUG_PREFIX} Loaded on ${window.location.href}`)
 		initPageController()
 		initParallelTargets()
+		world.__pageAgentReceiver = chrome.runtime
 
 		// if auth token matches, expose agent to page
 		chrome.storage.local.get('PageAgentExtUserAuthToken').then((result) => {

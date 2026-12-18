@@ -12,6 +12,7 @@ import {
 import { type ReactNode, useEffect, useState } from 'react'
 
 import { useLocale } from '@/lib/locale'
+import { taskMessage } from '@/lib/taskMessage'
 import { cn } from '@/lib/utils'
 
 const actions: Record<string, [string, string]> = {
@@ -208,7 +209,7 @@ function StepCard({ event }: { event: AgentStepEvent }) {
 }
 
 export function EventCard({ event }: { event: HistoricalEvent }) {
-	const { t } = useLocale()
+	const { t, zh } = useLocale()
 	switch (event.type) {
 		case 'step':
 			return <StepCard event={event} />
@@ -240,7 +241,9 @@ export function EventCard({ event }: { event: HistoricalEvent }) {
 					<div className="flex gap-2 items-start text-red-700 dark:text-red-300">
 						<CircleAlert className="size-4 shrink-0 mt-0.5" />
 						<span className="leading-5 wrap-anywhere">
-							{event.message === 'Task aborted' ? t('Task stopped', '任务已停止') : event.message}
+							{event.message === 'Task aborted'
+								? t('Task stopped', '任务已停止')
+								: taskMessage(event.message, zh)}
 						</span>
 					</div>
 					<RawSection rawResponse={event.rawResponse} />
@@ -261,9 +264,13 @@ function compact(event: HistoricalEvent) {
 function StepGroup({ events }: { events: HistoricalEvent[] }) {
 	const { t } = useLocale()
 	const steps = events.filter((event) => event.type === 'step')
-	const action = useActionName(steps.at(-1)?.action.name ?? '')
+	const lastName = steps.at(-1)?.action.name ?? ''
+	const lastAction = useActionName(lastName)
 	const count = steps.length
 	if (events.length === 1) return <EventCard event={events[0]} />
+	const action = steps.some((step) => step.action.name !== lastName)
+		? t(`Last action · ${lastAction}`, `最后一步为${lastAction}`)
+		: lastAction
 	const label = count
 		? t(`${count} ${count === 1 ? 'step' : 'steps'} · ${action}`, `${count} 步 · ${action}`)
 		: t('Page details', '页面信息')

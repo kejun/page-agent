@@ -14,6 +14,10 @@ CHROMIUM_PATH=/usr/bin/chromium node smoke.mjs ../../packages/extension/.output/
 
 An optional `SCREENSHOT=1` captures the home screen, tab results, link review and settings in local PNG files. `PREPARE=1` checks content-script behavior and panel startup without running the UI flow. Use the default mode for the full test. A failed assertion or unexpected page exception exits nonzero.
 
+## Current tab and model responses
+
+From the repository root, run `node scripts/bench-extension/current-tab.mjs all` after building. This separate harness runs the compiled background, panel and page scripts in local Chromium documents. It simulates Chrome messaging, injection and chat responses. Its eight cases cover a normal tab, a pinned tab, an unavailable receiver, a successful reconnection, an unchanged page, a missing action, a quoted numeric index and malformed JSON followed by a valid response. It counts model requests, observations, injections and actual button clicks on the fixture.
+
 ## What passes through the compiled code
 
 - Content targets are found by visible label. Fixtures cover duplicates, hidden links, URL and deadline mismatches, a changed destination, a missing preview and a reused confirmation.

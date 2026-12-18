@@ -1,49 +1,78 @@
-/**
- * background logics for RemotePageController
- * - redirect messages from RemotePageController(Agent, extension pages) to ContentScript
- */
+import { navigable } from './parallel/targets'
+
+interface PageControl {
+	type: 'PAGE_CONTROL'
+	action: string
+	payload?: unknown
+	targetTabId: number
+	fastClicks?: boolean
+	expectedUrl?: string
+	expectedWindowId?: number
+}
+
+// Static content scripts are not retroactively installed in already open documents.
+// Only a side-panel observation may restore the bundled receiver. An action might
+// already have taken effect by the time its response port closes; never replay it.
+async function forward(message: PageControl, sender: chrome.runtime.MessageSender) {
+	const { action, payload, targetTabId, expectedUrl, expectedWindowId } = message
+	const command = {
+		type: 'PAGE_CONTROL',
+		action,
+		payload,
+		...(message.fastClicks === true && { fastClicks: true }),
+	}
+	try {
+		return await chrome.tabs.sendMessage(targetTabId, command, { frameId: 0 })
+	} catch (error) {
+		if (
+			action !== 'get_browser_state' ||
+			!String(error).includes('Receiving end does not exist') ||
+			sender.id !== chrome.runtime.id ||
+			sender.url !== chrome.runtime.getURL('sidepanel.html') ||
+			!expectedUrl ||
+			!navigable(expectedUrl) ||
+			!Number.isInteger(expectedWindowId) ||
+			!chrome.scripting?.executeScript
+		)
+			throw error
+	}
+
+	const checkTarget = async () => {
+		const tab = await chrome.tabs.get(targetTabId)
+		if (
+			tab.id !== targetTabId ||
+			tab.windowId !== expectedWindowId ||
+			!tab.active ||
+			tab.url !== expectedUrl ||
+			tab.pendingUrl ||
+			tab.status !== 'complete' ||
+			tab.discarded ||
+			tab.frozen
+		)
+			throw new Error('Current tab changed during reconnection.')
+	}
+	await checkTarget()
+	const [frame] = await chrome.scripting.executeScript({
+		target: { tabId: targetTabId, frameIds: [0] },
+		files: ['content-scripts/content.js'],
+	})
+	if (frame?.frameId !== 0 || !frame.documentId)
+		throw new Error('Cannot identify the connected document.')
+	await checkTarget()
+	return chrome.tabs.sendMessage(targetTabId, command, { documentId: frame.documentId })
+}
 
 export function handlePageControlMessage(
-	message: {
-		type: 'PAGE_CONTROL'
-		action: string
-		payload: any
-		targetTabId: number
-		fastClicks?: boolean
-	},
+	message: PageControl,
 	sender: chrome.runtime.MessageSender,
 	sendResponse: (response: unknown) => void
 ): true | undefined {
-	const PREFIX = '[RemotePageController.background]'
-
-	const debug = console.debug.bind(console, `\x1b[90m${PREFIX}\x1b[0m`)
-
-	const { action, payload, targetTabId } = message
-
-	if (action === 'get_my_tab_id') {
-		debug('get_my_tab_id', sender.tab?.id)
-		sendResponse({ tabId: sender.tab?.id || null })
+	if (message.action === 'get_my_tab_id') {
+		sendResponse({ tabId: sender.tab?.id ?? null })
 		return
 	}
-
-	// proxy to content script
-	chrome.tabs
-		.sendMessage(targetTabId, {
-			type: 'PAGE_CONTROL',
-			action,
-			payload,
-			...(message.fastClicks === true && { fastClicks: true }),
-		})
-		.then((result) => {
-			sendResponse(result)
-		})
-		.catch((error) => {
-			console.error(PREFIX, error)
-			sendResponse({
-				success: false,
-				error: error instanceof Error ? error.message : String(error),
-			})
-		})
-
-	return true // async response
+	forward(message, sender).then(sendResponse, (error: unknown) => {
+		sendResponse({ success: false, error: error instanceof Error ? error.message : String(error) })
+	})
+	return true
 }

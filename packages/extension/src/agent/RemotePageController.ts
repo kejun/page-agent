@@ -2,9 +2,28 @@ import type { BrowserState } from '@page-agent/page-controller'
 
 import type { TabsController } from './TabsController'
 
-const PREFIX = '[RemotePageController]'
+const connectionError =
+	'Cannot read the current page. Refresh the tab, check extension site access and try again.'
 
-const debug = console.debug.bind(console, `\x1b[90m${PREFIX}\x1b[0m`)
+function isSnapshot(reply: unknown): reply is BrowserState {
+	if (
+		!reply ||
+		typeof reply !== 'object' ||
+		'error' in reply ||
+		('success' in reply && !reply.success)
+	)
+		return false
+	const value = reply as Partial<BrowserState>
+	return (
+		typeof value.url === 'string' &&
+		typeof value.title === 'string' &&
+		typeof value.header === 'string' &&
+		typeof value.content === 'string' &&
+		typeof value.footer === 'string'
+	)
+}
+
+const PREFIX = '[RemotePageController]'
 
 function sendMessage(message: {
 	type: 'PAGE_CONTROL'
@@ -12,6 +31,8 @@ function sendMessage(message: {
 	targetTabId: number
 	payload?: any
 	fastClicks?: boolean
+	expectedUrl?: string
+	expectedWindowId?: number
 }): Promise<any> {
 	return chrome.runtime.sendMessage(message).catch((error) => {
 		console.error(PREFIX, message.action, error)
@@ -44,50 +65,44 @@ export class RemotePageController {
 		return url || ''
 	}
 
-	private async getCurrentTitle(): Promise<string> {
-		if (!this.currentTabId) return ''
-		const { title } = await this.tabsController.getTabInfo(this.currentTabId)
-		return title || ''
-	}
-
+	// Each successful observation rebuilds the DOM index. Time waiting from
+	// receipt of that observation, without an extra round-trip to a stale script.
+	private observedAt = 0
 	async getLastUpdateTime(): Promise<number> {
-		if (!this.currentTabId) throw new Error('tabsController not initialized.')
-		return sendMessage({
-			type: 'PAGE_CONTROL',
-			action: 'get_last_update_time',
-			targetTabId: this.currentTabId,
-		})
+		return this.observedAt || Date.now()
 	}
 
 	async getBrowserState(): Promise<BrowserState> {
-		let browserState: BrowserState
-		debug('getBrowserState', this.currentTabId)
-
-		const currentUrl = await this.getCurrentUrl()
-		const currentTitle = await this.getCurrentTitle()
-
-		if (!this.currentTabId || !isContentScriptAllowed(currentUrl)) {
-			browserState = {
-				url: currentUrl,
-				title: currentTitle,
+		const id = this.currentTabId
+		const info = id ? await this.tabsController.getTabInfo(id) : undefined
+		if (id !== this.currentTabId) throw new Error(connectionError)
+		const url = info?.url ?? ''
+		let snapshot: BrowserState
+		if (!id || !isContentScriptAllowed(url)) {
+			// Keep open_new_tab available when started on a Chrome new tab or from the Hub.
+			snapshot = {
+				url,
+				title: info?.title ?? '',
 				header: '',
-				content: '(empty page. either current page is not readable or not loaded yet.)',
+				content:
+					'No readable tab. Open a web page if requested. Waiting will not make a restricted page accessible.',
 				footer: '',
 			}
 		} else {
-			browserState = await sendMessage({
+			const reply: unknown = await sendMessage({
 				type: 'PAGE_CONTROL',
 				action: 'get_browser_state',
-				targetTabId: this.currentTabId,
+				targetTabId: id,
+				expectedUrl: url,
+				expectedWindowId: this.tabsController.getTrackedTab(id)?.windowId,
 			})
+			if (!isSnapshot(reply) || id !== this.currentTabId) throw new Error(connectionError)
+			snapshot = reply
 		}
-
+		this.observedAt = Date.now()
 		const sum = await this.tabsController.summarizeTabs()
-		browserState.header = sum + '\n\n' + (browserState.header || '')
-
-		debug('getBrowserState: success', this.currentTabId, browserState)
-
-		return browserState
+		if (id !== this.currentTabId) throw new Error(connectionError)
+		return { ...snapshot, header: sum + '\n\n' + snapshot.header }
 	}
 
 	async updateTree(): Promise<void> {
@@ -174,7 +189,7 @@ export class RemotePageController {
 			...(fast && { fastClicks: true }),
 		})
 		// A navigation can close the response port after an action was dispatched.
-		if (fast && typeof result?.message !== 'string') {
+		if (typeof result?.message !== 'string') {
 			return {
 				success: false,
 				message: `Action outcome unknown (${result?.error ?? 'no response'}). Check the page before retrying.`,

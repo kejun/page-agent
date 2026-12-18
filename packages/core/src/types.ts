@@ -16,6 +16,9 @@ export interface AgentConfig extends LLMConfig {
 	 */
 	maxSteps?: number
 
+	/** Stop before another inference after this many unchanged observations following wait actions. Off by default. */
+	maxUnchangedWaits?: number
+
 	/**
 	 * Custom tools to extend PageAgent capabilities
 	 * @experimental

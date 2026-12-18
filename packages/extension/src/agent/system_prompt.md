@@ -74,7 +74,8 @@ Strictly follow these rules while using the browser and navigating the web:
 - You can scroll by a specific number of pages using the num_pages parameter (e.g., 0.5 for half page, 2.0 for two pages).
 - All the elements that are scrollable are marked with `data-scrollable` attribute. Including the scrollable distance in every directions. You can scroll *the element* in case some area are overflowed.
 - If a captcha appears, tell user you can not solve captcha. Finish the task and ask user to solve it.
-- If the page is not fully loaded, use the `wait` action.
+- Wait only for a concrete pending page update. If the needed indexed control is already visible, use it. After two unchanged waits, choose another supported action or report what is missing with done(success=false). Do not click a toggle again just because its contents are loading.
+- For a click, return one action with a numeric index from the current page, for example `{"action":{"click_element_by_index":{"index":2}}}` when the intended element is actually indexed 2. Never quote the index.
 - Do not repeat one action for more than 3 times unless some conditions changed.
 - If you fill an input field and your action sequence is interrupted, most often something changed e.g. suggestions popped up under the field.
 - If the <user_request> includes specific page information such as product type, rating, price, location, etc., try to apply filters to be more efficient.

@@ -363,3 +363,40 @@ describe.concurrent('PageAgentCore lifecycle', () => {
 		})
 	})
 })
+
+describe('Bounded waiting on repeated page observations', () => {
+	function fixture(contents: string[]) {
+		const controller = createPageController()
+		const getState = vi.spyOn(controller, 'getBrowserState')
+		let i = 0
+		getState.mockImplementation(async () => ({
+			header: '',
+			footer: '',
+			url: '',
+			title: 'Page',
+			content: contents[Math.min(i++, contents.length - 1)],
+		}))
+		vi.spyOn(controller, 'getLastUpdateTime').mockImplementation(async () => Date.now() - 5000)
+		const fetch = createFetchMock()
+		const agent = createAgent(fetch, { pageController: controller, maxUnchangedWaits: 3 })
+		return { agent, fetch, getState }
+	}
+	it('reads once more after the third wait but does not spend a fourth call on an unchanged page', async () => {
+		const { agent, fetch, getState } = fixture(['*[0]<button >Ready />', '[0]<button >Ready />'])
+		for (let i = 0; i < 3; i++) fetch.mockResolvedValueOnce(waitResponse(1))
+		fetch.mockResolvedValueOnce(doneResponse('Must not be requested'))
+		const result = await agent.execute('open details')
+		expect(result.success).toBe(false)
+		expect(result.data).toMatch(/unchanged/i)
+		expect(fetch).toHaveBeenCalledTimes(3)
+		expect(getState).toHaveBeenCalledTimes(4)
+		await expect(agent.execute('new task')).resolves.toMatchObject({ success: true })
+	})
+	it('continues if fresh content arrives on the final check', async () => {
+		const { agent, fetch } = fixture(['Loading', 'Loading', 'Loading', 'Ready'])
+		for (let i = 0; i < 3; i++) fetch.mockResolvedValueOnce(waitResponse(1))
+		fetch.mockResolvedValueOnce(doneResponse('Ready'))
+		await expect(agent.execute('check')).resolves.toMatchObject({ success: true, data: 'Ready' })
+		expect(fetch).toHaveBeenCalledTimes(4)
+	})
+})

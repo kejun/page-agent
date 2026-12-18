@@ -23,6 +23,12 @@ Open https://docs.python.org/3.12/ and https://docs.python.org/3.13/, then open 
 
 Expect four background tabs, one homepage and one tutorial per version. This example depends on the English link and heading remaining available.
 
+## If chat cannot read the current tab
+
+On an already open web page, chat can reconnect once if the content script is missing after an extension update. If the page is still unreadable, check Chrome’s site access and save any pending edits before reloading the tab. Chat stops after three consecutive waits with no observable page change. If a slow page is still loading, let it finish and check what has already happened before starting a new task.
+
+A model retry in History means another request for the same decision. If the model returns an invalid action, validation prevents that action from reaching the page. A built-in click with an explicit index such as `{"index":"2"}` is normalized locally to `{"index":2}`. Malformed JSON is rejected.
+
 ## Give the agent a goal
 
 | Request                                                                                         | What happens                                                                                                                           |

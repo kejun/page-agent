@@ -67,6 +67,7 @@ export class MultiPageAgent extends PageAgentCore {
 			...config,
 			// Disabled: AbortSignal cannot cross contexts
 			experimentalScriptExecutionTool: false,
+			maxUnchangedWaits: 3,
 			pageController: pageController as any,
 			customTools: customTools,
 			customSystemPrompt: systemPrompt,

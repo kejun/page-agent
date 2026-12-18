@@ -1,5 +1,17 @@
 // Only translate status strings. Keep page labels and text excerpts verbatim.
 const messages: Record<string, string> = {
+	'InvokeError: Invalid JSON in model arguments. Expected a complete AgentOutput object.':
+		'模型返回的操作参数不是有效的 JSON，本次未执行。',
+	'InvokeError: Expected a JSON object with one AgentOutput.action.':
+		'模型未返回有效的操作对象，本次未执行。',
+	'Error: Cannot read the current page. Refresh the tab, check extension site access and try again.':
+		'无法读取当前页面。请刷新该标签页，检查扩展的网站访问权限后重试。',
+	'Error: Page unchanged after repeated waits. Check the page before retrying.':
+		'连续等待 3 次后页面仍无变化，已停止。请检查页面是否加载完成，再决定是否重试。',
+	'InvokeError: Missing AgentOutput.action. Check that the chat model supports tool calls.':
+		'聊天模型未返回操作，请检查模型是否支持工具调用。',
+	'InvokeError: Missing or ambiguous AgentOutput.action. Return exactly one action.':
+		'模型返回的操作缺失或不明确，本次未执行。',
 	'Checking tabs…': '正在检查标签页…',
 	'Waiting for plan': '等待安排步骤',
 	'Checking saved tasks…': '正在查找相似任务…',

@@ -1,5 +1,6 @@
 import { isContentScriptAllowed } from './RemotePageController'
 import type { SourceTab } from './parallel/batch'
+import { navigable } from './parallel/targets'
 
 const PREFIX = '[TabsController]'
 
@@ -84,46 +85,40 @@ export class TabsController {
 			}
 		}
 
+		let candidates: chrome.tabs.Tab[] = []
 		if (experimentalIncludeAllTabs) {
 			const allTabs = await sendMessage({
 				type: 'TAB_CONTROL',
 				action: 'get_window_tabs',
 				payload: { windowId: this.windowId },
 			})
-			for (const tab of allTabs.tabs as chrome.tabs.Tab[]) {
-				if (tab.id && !tab.pinned && isContentScriptAllowed(tab.url)) {
-					this.addTab({
-						id: tab.id,
-						isInitial: tab.id === this.initialTabId,
-						url: tab.url,
-						title: tab.title,
-						status: tab.status,
-					})
-				}
-			}
-			if (this.tabs.find((t) => t.id === this.initialTabId)) {
-				this.currentTabId = this.initialTabId
-				await this.createTabGroup([this.initialTabId])
-			}
+			candidates = allTabs.tabs
 		} else if (includeInitialTab) {
 			const info = await sendMessage({
 				type: 'TAB_CONTROL',
 				action: 'get_tab_info',
 				payload: { tabId: this.initialTabId },
 			})
+			candidates = [info]
+		}
 
-			if (isContentScriptAllowed(info.url) && !info.pinned) {
-				this.currentTabId = this.initialTabId
-
-				this.addTab({
-					id: this.initialTabId,
-					isInitial: true,
-					url: info.url,
-					title: info.title,
-					status: info.status,
-				})
-
-				await this.createTabGroup([this.initialTabId])
+		for (const tab of candidates) {
+			if (!tab?.id || tab.windowId !== this.windowId || !isContentScriptAllowed(tab.url)) continue
+			const isInitial = tab.id === this.initialTabId
+			if (isInitial ? !includeInitialTab : !experimentalIncludeAllTabs) continue
+			// A pinned web page is in scope only when it started this task.
+			// Grouping a pin can unpin it or fail, so keep it out of the task group.
+			if (tab.pinned && (!isInitial || !navigable(tab.url ?? ''))) continue
+			this.addTab({
+				id: tab.id,
+				isInitial,
+				url: tab.url,
+				title: tab.title,
+				status: tab.status,
+			})
+			if (isInitial) {
+				this.currentTabId = tab.id
+				if (!tab.pinned) await this.createTabGroup([tab.id])
 			}
 		}
 
@@ -387,11 +382,12 @@ export class TabsController {
 	}
 
 	private shouldTrack(tab: chrome.tabs.Tab): boolean {
+		// Sync only discovers new tabs. It must not undo an initial exclusion.
+		if (tab.id === this.initialTabId || tab.pinned) return false
 		if (this.tabGroupId != null && tab.groupId === this.tabGroupId) return true
 		return (
 			this.experimentalIncludeAllTabs &&
 			tab.windowId === this.windowId &&
-			!tab.pinned &&
 			isContentScriptAllowed(tab.url)
 		)
 	}
