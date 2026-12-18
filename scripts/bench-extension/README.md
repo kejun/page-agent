@@ -16,7 +16,17 @@ An optional `SCREENSHOT=1` captures the home screen, tab results, link review an
 
 ## Current tab and model responses
 
-From the repository root, run `node scripts/bench-extension/current-tab.mjs all` after building. This separate harness runs the compiled background, panel and page scripts in local Chromium documents. It simulates Chrome messaging, injection and chat responses. Its twelve cases cover a normal tab, a pinned tab, an unavailable receiver, a successful reconnection, an unchanged page, a missing action, a quoted numeric index, malformed JSON followed by a valid response, an unsupported answer after a failed click, mixed real and fabricated quotes, hover without pressing and a local clipboard review. The clipboard is mocked. The test checks that synthetic button clicks cannot initiate a read and that the preview is absent from subsequent requests, stored settings and IndexedDB session history. It counts model requests, observations, injections and actual button clicks on the fixture.
+From the repository root, run `node scripts/bench-extension/current-tab.mjs all` after building. Replace `all` with a case name to run it alone. An optional second argument selects a compiled output directory from the same source revision.
+
+This harness runs the compiled background, panel and page scripts in separate local Chromium documents. It simulates Chrome messaging, injection and chat responses. Each outgoing model request must contain the extension system prompt with the Chinese language setting applied and a single `AgentOutput` schema requiring only `action`. The pinned-tab case checks that custom instructions appear separately in the user message. The fixtures exercise responses with and without the optional reflection fields.
+
+The fifteen cases cover current and pinned tabs, a missing receiver, reconnection, unchanged waits, missing actions, numeric strings, malformed JSON, unsupported claims, fabricated quotes, hover, clipboard review and three dialog or result checks.
+
+- `scroll` reads a value below the fold in a dialog. The page reports zero pages below. One indexed scroll with `num_pages: 0` and `pixels: 178` must move the pane exactly 178 CSS pixels, leave the document stationary and reveal the value without clicking Details or Copy.
+- `save` submits a successful completion containing a verbatim failure message. Both the panel and the saved session must reject that success claim.
+- `cycle` toggles a control from A to B and back to A. The mock message bridge renumbers controls on every observation and translates indices back for the compiled content script. The third toggle must be blocked before dispatch. The next model request must include a repeat warning so the fixture can select a different control and finish.
+
+The clipboard is mocked. The test checks that synthetic button clicks cannot initiate a read and that the preview is absent from subsequent requests, stored settings and IndexedDB session history. It counts model requests, observations, injections and actual button clicks on the fixture. Scripted replies test the extension's behavior for each decision. They cannot measure whether a live model will choose those actions.
 
 ## Chat and history
 

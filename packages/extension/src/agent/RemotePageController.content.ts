@@ -24,6 +24,7 @@ export function initPageController() {
 			pageController = new PageController({
 				enableMask: false,
 				viewportExpansion: 400,
+				includeAttributes: ['aria-busy', 'aria-disabled', 'aria-invalid'],
 			})
 		}
 		return pageController

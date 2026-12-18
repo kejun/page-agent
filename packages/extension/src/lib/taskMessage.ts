@@ -1,5 +1,10 @@
+import { loopStopped, repeatWarning, staleIndex } from '../agent/actionGuard'
+
 // Only translate status strings. Keep page labels and text excerpts verbatim.
 const messages: Record<string, string> = {
+	[repeatWarning.slice('❌'.length).trim()]: '已跳过重复操作，未再次触发控件。',
+	[staleIndex.slice('❌'.length).trim()]: '当前页面中找不到这个编号，未执行操作。',
+	['Error: ' + loopStopped]: '页面没有进展，已停止重复操作。请核对当前页面后再试。',
 	'InvokeError: Invalid JSON in model arguments. Expected a complete AgentOutput object.':
 		'模型返回的操作参数不是有效的 JSON，本次未执行。',
 	'InvokeError: Expected a JSON object with one AgentOutput.action.':

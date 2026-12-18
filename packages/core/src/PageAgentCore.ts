@@ -26,8 +26,12 @@ import { assert, fetchLlmsTxt, normalizeResponse, suppress, uid, waitFor } from 
 export { tool, type PageAgentTool, type ToolContext } from './tools'
 export type * from './types'
 
-// A new control is rendered as *[index] on the first observation and
-// [index] thereafter. Losing that marker alone is not page progress.
+// Presentation markers and regenerated indexes can change without the
+// page advancing. Preserve actual values, control order and scroll state.
+function withoutIndexes(content: string): string {
+	return content.replace(/^([ \t]*)\*?\[\d+\](?=<)/gm, '$1[]')
+}
+
 function unchangedPage(previous: BrowserState, current: BrowserState): boolean {
 	return (
 		previous.url === current.url &&
@@ -35,7 +39,7 @@ function unchangedPage(previous: BrowserState, current: BrowserState): boolean {
 		previous.header === current.header &&
 		previous.footer === current.footer &&
 		(previous.content === current.content ||
-			previous.content.replace(/^([ \t]*)\*(?=\[\d+\]<)/gm, '$1') === current.content)
+			withoutIndexes(previous.content) === withoutIndexes(current.content))
 	)
 }
 

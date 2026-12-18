@@ -3,6 +3,7 @@ import * as z from 'zod/v4'
 
 import { RemotePageController } from './RemotePageController'
 import { TabsController } from './TabsController'
+import { repeatWarning, staleIndex } from './actionGuard'
 import { ObservedPages, completionTool } from './completion'
 import { createReadTabsTool, supportsParallelReads } from './parallel/readTabs'
 import SYSTEM_PROMPT from './system_prompt.md?raw'
@@ -37,7 +38,10 @@ export class MultiPageAgent extends PageAgentCore {
 		const pageController = new RemotePageController(
 			tabsController,
 			config.fastClicks === true,
-			(id, state) => pages.observe(id, state, stepNumber)
+			(id, state, hint) => {
+				pages.observe(id, state, stepNumber)
+				if (hint) this.pushObservation(hint)
+			}
 		)
 		const customTools = createTabTools(tabsController)
 		customTools.done = completionTool
@@ -91,8 +95,11 @@ export class MultiPageAgent extends PageAgentCore {
 				pages.review(proposal, agent.task, pageController.copyRequestedAt, language === 'zh-CN'),
 			onAfterStep: (agent) => {
 				const last = agent.history.at(-1)
-				if (last?.type === 'step' && last.action.name !== 'done')
-					pages.action(last.action.name, last.action.output)
+				if (last?.type !== 'step' || last.action.name === 'done') return
+				const { name, output } = last.action
+				// A rejected proposal never reached the page. Keep the last
+				// dispatched action as the baseline for verifying its outcome.
+				if (output !== repeatWarning && output !== staleIndex) pages.action(name, output)
 			},
 			pageController: pageController as any,
 			customTools: customTools,
@@ -100,7 +107,7 @@ export class MultiPageAgent extends PageAgentCore {
 
 			onBeforeTask: async (agent) => {
 				pages.clear()
-				pageController.resetCopy()
+				pageController.resetTask()
 				await tabsController.init(agent.task, { includeInitialTab, experimentalIncludeAllTabs })
 			},
 
@@ -129,7 +136,7 @@ export class MultiPageAgent extends PageAgentCore {
 			if (!running) {
 				tabsController.endTask()
 				pages.clear()
-				pageController.resetCopy()
+				pageController.resetTask()
 			}
 
 			if (running && !heartBeatInterval) {

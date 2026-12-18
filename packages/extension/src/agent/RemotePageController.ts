@@ -1,6 +1,7 @@
 import type { BrowserState } from '@page-agent/page-controller'
 
 import type { TabsController } from './TabsController'
+import { ActionGuard } from './actionGuard'
 
 const connectionError =
 	'Cannot read the current page. Refresh the tab, check extension site access and try again.'
@@ -51,7 +52,7 @@ export class RemotePageController {
 	constructor(
 		tabsController: TabsController,
 		private readonly fastClicks = false,
-		private readonly observe?: (id: number, state: BrowserState) => void
+		private readonly observe?: (id: number, state: BrowserState, hint?: string) => void
 	) {
 		this.tabsController = tabsController
 	}
@@ -71,7 +72,14 @@ export class RemotePageController {
 	private observedAt = 0
 	private lastCopy?: { at: number; id: number; url: string }
 
-	resetCopy(): void {
+	private guard = new ActionGuard()
+
+	resetTask(): void {
+		this.guard = new ActionGuard()
+		this.resetCopy()
+	}
+
+	private resetCopy(): void {
 		this.lastCopy = undefined
 	}
 
@@ -115,7 +123,10 @@ export class RemotePageController {
 		this.observedAt = Date.now()
 		const sum = await this.tabsController.summarizeTabs()
 		if (id !== this.currentTabId) throw new Error(connectionError)
-		if (id && isContentScriptAllowed(url)) this.observe?.(id, snapshot)
+		if (id && isContentScriptAllowed(url)) {
+			const hint = this.guard.observe(id, snapshot)
+			this.observe?.(id, snapshot, hint)
+		}
 		return { ...snapshot, header: sum + '\n\n' + snapshot.header }
 	}
 
@@ -181,7 +192,6 @@ export class RemotePageController {
 	dispose(): void {}
 
 	private async remoteCallDomAction(action: string, payload: any[]): Promise<DomActionReturn> {
-		this.resetCopy()
 		const targetTabId = this.currentTabId
 		if (!targetTabId) {
 			return { success: false, message: 'RemotePageController not initialized.' }
@@ -199,6 +209,9 @@ export class RemotePageController {
 			}
 		}
 
+		const warning = this.guard.before(targetTabId, url, action, payload)
+		if (warning) return { success: false, message: warning }
+		this.resetCopy()
 		const fast = this.fastClicks && (action === 'click_element' || action === 'input_text')
 		const result = await sendMessage({
 			type: 'PAGE_CONTROL',
@@ -207,6 +220,7 @@ export class RemotePageController {
 			payload,
 			...(fast && { fastClicks: true }),
 		})
+		this.guard.after(result?.message)
 		// A navigation can close the response port after an action was dispatched.
 		if (typeof result?.message !== 'string') {
 			return {

@@ -13,6 +13,122 @@ const page = {
 }
 const done = (text: string, evidence?: string[]) => ({ text, evidence, success: true })
 
+function afterPress(content: string, output = '✅ Clicked') {
+	const pages = new ObservedPages()
+	pages.observe(1, page)
+	pages.action('click_element_by_index', output)
+	pages.observe(1, { ...page, content })
+	return pages
+}
+
+describe('requested changes', () => {
+	it.each([
+		['请保存草稿', '保存失败'],
+		['保存一下当前表单', '保存失败'],
+		['请点保存按钮', '未保存'],
+		['打开详情后点击保存', '保存中'],
+		['能帮我保存草稿吗', '保存失败'],
+		['Can you save this draft?', 'Draft not saved'],
+		['请保存草稿', '未保存'],
+		['帮我保存草稿', '保存中…'],
+		['请点击「保存」', '尚未保存成功'],
+		['请把当前内容保存为草稿', '保存失败'],
+		['保存草稿', '草稿已删除'],
+		['请提交表单', '已保存草稿'],
+		['请在当前页面填写并提交表单', '提交中'],
+		['Please save the draft', 'Draft not saved'],
+		['Click the Save button', 'Error saving draft'],
+		['Save the draft', 'Saving…'],
+		['Please send the message', 'Error: message could not be sent'],
+		['Delete the record', 'Failed to delete'],
+		['删除失败记录', '删除失败'],
+		['Submit this form', 'Form submitted unsuccessfully'],
+	])('does not certify %s from %s', (task, text) => {
+		expect(afterPress(text).review(done(text, [text]), task)).toMatchObject({
+			success: false,
+			verification: 'missing',
+		})
+	})
+	it.each([
+		['请保存草稿', '草稿已保存'],
+		['请保存草稿', '保存成功'],
+		['请点保存按钮', '保存成功！'],
+		['能帮我保存草稿吗', '已成功保存'],
+		['请提交表单', '提交成功！'],
+		['Save the draft', 'Draft saved successfully.'],
+		['Please save the draft', 'Your draft has been saved.'],
+		['Send the message', 'Message sent'],
+	])('accepts fresh confirmation for %s from %s', (task, text) => {
+		expect(afterPress(text).review(done(text), task)).toMatchObject({ success: true, sources: [2] })
+	})
+	it('requires an action and a new confirmation on that tab, even with independent tab proof', () => {
+		const task = '请保存草稿'
+		const saved = done('已保存')
+		const noAction = new ObservedPages()
+		noAction.observe(1, { ...page, content: '已保存' })
+		expect(noAction.review(saved, task).success).toBe(false)
+		const pages = afterPress('保存失败')
+		pages.observe(2, { ...page, content: '已保存' })
+		expect(pages.review(saved, task).success).toBe(false)
+		expect(pages.review(saved, '查看另一个标签页的状态').success).toBe(true)
+		expect(afterPress('已保存', '❌ Failed').review(saved, task).success).toBe(false)
+		expect(afterPress('已保存\n保存失败').review(done('已保存', ['保存失败']), task).success).toBe(
+			false
+		)
+		expect(afterPress('已保存\n保存失败').review(saved, task).success).toBe(false)
+		expect(afterPress('Saved\nDraft not saved').review(done('Saved'), task).success).toBe(false)
+	})
+	it('ignores old warnings but does not certify an unchanged confirmation', () => {
+		const pages = new ObservedPages()
+		const content = '保存失败\n已保存'
+		pages.observe(1, { ...page, content: '保存失败' })
+		pages.action('click_element_by_index', '✅ Clicked')
+		pages.observe(1, { ...page, content })
+		expect(pages.review(done('已保存'), '保存草稿').success).toBe(true)
+		pages.action('click_element_by_index', '✅ Clicked')
+		pages.observe(1, { ...page, content })
+		expect(pages.review(done('已保存'), '保存草稿').success).toBe(false)
+	})
+	it('does not use unrelated help text as a contradictory status', () => {
+		const pages = afterPress('Saved\nDo not share your account details\nError rate: 0%')
+		expect(pages.review(done('Saved'), 'Please save the draft').success).toBe(true)
+	})
+	it.each([
+		['请查看保存失败原因', '保存失败'],
+		['保存失败的原因是什么？', '权限不足'],
+		['请检查草稿是否已保存', '未保存'],
+		['Read the error after clicking Save', 'Save failed'],
+	])('allows reporting a negative status for %s', (task, text) => {
+		expect(afterPress(text).review(done(text), task).success).toBe(true)
+	})
+})
+
+describe('value extraction after a press', () => {
+	it.each(['编号：A-790', '订单编号: A-790', '项目编号：A-790', 'Order ID: A-790'])(
+		'accepts the whole ID in %s',
+		(line) => {
+			expect(afterPress(line).review(done('A-790', ['A-790']), '查询编号')).toMatchObject({
+				success: true,
+				sources: [2],
+			})
+		}
+	)
+	it.each([
+		['编号：A-7901', 'A-790'],
+		['编号：A-790 已失效', 'A-790'],
+		['无效编号：A-790', 'A-790'],
+		['Not saved: A-790', 'A-790'],
+		['状态：未成功', '成功'],
+		['Not: saved', 'saved'],
+	])('rejects unsupported fragments of %s', (line, value) => {
+		expect(afterPress(line).review(done(value), '查询编号').success).toBe(false)
+	})
+	it('does not relax matching after a failed click', () => {
+		const pages = afterPress('编号：A-790', '❌ Failed')
+		expect(pages.review(done('A-790'), '查询编号').success).toBe(false)
+	})
+})
+
 describe('answer sources', () => {
 	it('accepts visible text from the active task and reports the source step', () => {
 		const pages = new ObservedPages()

@@ -32,4 +32,6 @@ The side panel renders Markdown in messages and History. It skips raw HTML and r
 
 Chrome's local extension storage keeps the TypeSafe key separately from chat settings. Turning Jev off retains the key. To delete it, choose **Settings → Jev acceleration → Remove key**, then save.
 
+During a chat task, a local check compares up to six recent DOM attempts, including page observations and action arguments, to avoid repeating an operation. It also tracks controls with missing click replies. These checks reset when the run ends. A short notice in the ordinary chat history can tell the model that a control was already tried. The checks make no separate model requests.
+
 Ordinary sessions, including any multi-tab excerpts, are stored locally in **History**. The raw request and response details can contain private page data, including when the response fails validation. Redact them before sharing. Use History to delete them. Page-task results and reusable steps stay in panel memory. **Settings → Advanced → Remembered steps → Clear now** clears reusable records. The current result and generated tab IDs and URLs can remain until the panel closes. Opened tabs and browser history may persist.

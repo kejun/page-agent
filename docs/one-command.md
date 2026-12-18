@@ -31,6 +31,12 @@ On an already open web page, chat can reconnect once if the content script is mi
 
 A model retry in History means another request for the same decision. If the model returns an invalid action, validation prevents that action from reaching the page. A built-in click with an explicit index such as `{"index":"2"}` is normalized locally to `{"index":2}`. Malformed JSON is rejected.
 
+## When a step makes no progress
+
+The [default chat instructions](../packages/extension/src/agent/system_prompt.md) prioritize direct reading and safe alternatives. An ordinary step can return just one action without repeating the task or its history. Each chat decision still uses the configured model. The separate page-task planner and Jev matching path are unchanged.
+
+Chat compares the current tab, URL, controls, visible text and scroll state with recent DOM actions. A changed index alone does not mean the page advanced. If the model returns to the same panel and tries the same action on the same control, the extension can block it **before** sending it to the page. The next decision can choose a different control or scroll the panel. Two blocked attempts with the page still unchanged stop the run. If a click reply is lost, check the site before trying again, especially for a submission. A changed page or a different control can evade duplicate detection.
+
 ## Interacting with a panel
 
 A scrollable dialog has its own index and remaining distances. The page itself may have no more space below. For example, ask **Scroll inside the open dialog until the next step is visible and read its heading**. The agent can scroll by the remaining CSS pixels. Items are reindexed after every observation.
@@ -46,6 +52,8 @@ Requests and replies support Markdown, including lists, tables and code. The ren
 ## Checking an answer
 
 Ordinary chat checks proposed results locally against text in this task's most recent observations and supported parallel excerpts. Direct quotations can be traced to a step. A successful click alone does not confirm a business result. After a click, the same text already present in that tab before the click cannot confirm a change. A missing or contradictory quote prevents a verified result. Summaries can be displayed with supporting excerpts and an unverified label. A text match alone cannot establish that a fact is true, up to date or associated with the right record. A paraphrase, reformatting or a previously visible section that has scrolled out of view may fail the check.
+
+For common English and Chinese commands such as **Save this draft**, verification looks for a new matching confirmation on the affected tab. A pending or failed status cannot confirm a save. Asking **What error appeared when saving?** can return the error as an answer. This local check recognizes specific phrases and the last recognized change in a request. Unusual wording, multiple operations or an unseen server response still require checking the site. For a lookup, a complete ID can also match the value of a newly revealed field such as `Order ID: A-790`.
 
 For an explicit copy request, the side panel can offer **Read clipboard once** after clicking a recognized copy control. Check the source before relying on the text. The browser can still contain an older value. Read or paste it into the dedicated local review field only if appropriate. This field is separate from the chat composer.
 

@@ -22,6 +22,9 @@ const modes = [
 	'mixed',
 	'hover',
 	'copy',
+	'scroll',
+	'save',
+	'cycle',
 ]
 const selected = process.argv[2] ?? 'all'
 assert.ok(selected === 'all' || modes.includes(selected), 'Use all or ' + modes.join(', '))
@@ -36,9 +39,67 @@ const workerURL = 'https://panel.test/background.html'
 const answer = 'RESULT_93CZ'
 const fabricated = 'NEVER_OBSERVED_6820'
 const localOnly = 'LOCAL_CLIPBOARD_76193'
+const note = 'TEST_PROFILE_INSTRUCTIONS'
+const promptSource = readFileSync(
+	new URL('../../packages/extension/src/agent/system_prompt.md', import.meta.url),
+	'utf8'
+).trim()
+const localizedPrompt = promptSource.replace(
+	'Default working language: **English**',
+	'Default working language: **中文**'
+)
+assert.notEqual(localizedPrompt, promptSource, 'Missing default language in extension prompt')
+
+function checkRequest(body, mode) {
+	assert.deepEqual(
+		body.messages.map((m) => m.role),
+		['system', 'user']
+	)
+	const [system, user] = body.messages
+	assert.ok(
+		system.content.trim() === localizedPrompt,
+		'Compiled system prompt differs from the Chinese extension prompt'
+	)
+	assert.equal(
+		user.content.includes(`<system_instructions>\n${note}\n</system_instructions>`),
+		mode === 'pinned'
+	)
+	assert.equal(body.tools.length, 1)
+	const tool = body.tools[0].function
+	assert.equal(tool.name, 'AgentOutput')
+	assert.deepEqual(tool.parameters.required, ['action'])
+	assert.equal(body.tool_choice.function.name, tool.name)
+}
 
 function fixture(mode) {
-	const label = mode === 'copy' ? 'Copy' : '测试按钮'
+	if (mode === 'scroll')
+		return `<!doctype html><meta charset=utf-8><title>Task source</title>
+			<div role="dialog" style="width:330px;margin:24px">
+				<p>UNIQUE_ACTIVE_8Z</p>
+				<div id="pane" style="height:300px;overflow:auto">
+					<div style="height:478px;position:relative">
+						<button aria-expanded="true" onclick="window.hits=(window.hits||0)+1">详情</button>
+						<span>项目编号</span><button onclick="window.hits=(window.hits||0)+1">复制</button>
+						<div style="position:absolute;top:400px">${answer}</div>
+					</div>
+				</div>
+			</div>`
+	if (mode === 'cycle')
+		return `<!doctype html><meta charset=utf-8><title>Task source</title>
+			<p>UNIQUE_ACTIVE_8Z</p>
+			<div role="dialog">
+				<button aria-expanded="true" onclick="
+					window.hits=(window.hits||0)+1
+					this.setAttribute('aria-expanded', this.getAttribute('aria-expanded') !== 'true')
+				">详情</button>
+				<button onclick="
+					window.hits=(window.hits||0)+1
+					document.querySelector('output').textContent='${answer}'
+				">查看编号</button>
+				<output>初始</output>
+			</div>`
+	const label = mode === 'copy' ? 'Copy' : mode === 'save' ? '保存草稿' : '测试按钮'
+	const result = mode === 'save' ? '保存失败' : answer
 	const effect =
 		mode === 'forged'
 			? 'onmouseover="this.style.opacity=0"'
@@ -47,7 +108,7 @@ function fixture(mode) {
 				: ''
 	return `<!doctype html><meta charset=utf-8><title>Task source</title>
 		<p>UNIQUE_ACTIVE_8Z</p><button type="button" aria-label="${label}" ${effect}
-		onclick="window.hits=(window.hits||0)+1;document.querySelector('output').textContent='${answer}'">${label}</button>
+		onclick="window.hits=(window.hits||0)+1;document.querySelector('output').textContent='${result}'">${label}</button>
 		<output>${mode === 'mixed' ? answer : '初始'}</output>`
 }
 
@@ -86,19 +147,42 @@ function deliver({ message, sender }) {
 	})
 }
 
+function snapshot(prompt) {
+	return prompt.slice(prompt.lastIndexOf('<browser_state>'))
+}
+
 function modelReply(mode, prompt, round) {
-	const hit = prompt.match(/\[(\d+)\]\s*<button\b/i)
+	const state = snapshot(prompt)
+	const hit = state.match(/\[(\d+)\]\s*<button\b/i)
 	let action
 	if (mode === 'noaction') action = undefined
 	else if (mode === 'forged' && round > 1) action = { done: { text: fabricated, success: true } }
 	else if (mode === 'mixed')
 		action = { done: { text: answer, success: true, evidence: [answer, fabricated] } }
-	else if (mode === 'wait' || !hit) action = { wait: { seconds: 1 } }
-	else if (prompt.includes(answer))
+	else if (mode === 'save' && round > 1)
+		// A verbatim quote can still contradict the requested outcome.
+		action = { done: { text: '保存失败', success: true } }
+	else if (state.includes(answer))
 		action = { done: { text: answer, success: true, evidence: [answer] } }
+	else if (mode === 'scroll') {
+		const pane = state.match(/\[(\d+)\]<[^>]*data-scrollable="[^"]*bottom=(\d+)/)
+		action =
+			pane && round === 1
+				? { scroll: { index: Number(pane[1]), down: true, num_pages: 0, pixels: Number(pane[2]) } }
+				: { done: { text: 'Missing pane or result', success: false } }
+	} else if (mode === 'cycle' && round > 3) {
+		const alternative = state.match(/\[(\d+)\]<button\b[^>]*>查看编号/)
+		action =
+			alternative && round === 4 && prompt.includes('Repeated')
+				? { click_element_by_index: { index: Number(alternative[1]) } }
+				: { done: { text: 'Missing recovery or result', success: false } }
+	} else if (mode === 'wait' || !hit) action = { wait: { seconds: 1 } }
 	else if (mode === 'hover') action = { hover_element_by_index: { index: Number(hit[1]) } }
 	else action = { click_element_by_index: { index: mode === 'numeric' ? hit[1] : Number(hit[1]) } }
-	const args = { evaluation_previous_goal: '测试', memory: '测试', next_goal: '下一步', action }
+	// Exercise both the minimal action-only envelope and older responses with reflection fields.
+	const args = ['normal', 'scroll', 'save', 'cycle'].includes(mode)
+		? { action }
+		: { evaluation_previous_goal: '测试', memory: '测试', next_goal: '下一步', action }
 	const call = {
 		id: 'call_' + round,
 		type: 'function',
@@ -147,7 +231,8 @@ async function run(browser, mode) {
 		llmConfig: { baseURL: 'https://llm.test/v1', model: 'fake' },
 		advancedConfig: {
 			maxSteps: 11,
-			fastClicks: ['forged', 'copy', 'hover'].includes(mode),
+			fastClicks: ['forged', 'copy', 'hover', 'save', 'cycle'].includes(mode),
+			...(mode === 'pinned' && { systemInstruction: note }),
 			// Simulate upgrading a profile that previously included every open tab.
 			...(mode === 'normal' && { experimentalIncludeAllTabs: true }),
 		},
@@ -160,6 +245,7 @@ async function run(browser, mode) {
 		groups = []
 	let connected = mode !== 'missing' && mode !== 'reconnect'
 	let clipboardReads = 0
+	let indexOffset = 0
 	const [bg, main, ui] = await Promise.all([ctx.newPage(), ctx.newPage(), ctx.newPage()])
 	const pages = [bg, main, ui]
 	const runContent = async () => {
@@ -204,7 +290,13 @@ async function run(browser, mode) {
 				'Access-Control-Allow-Methods': 'POST,OPTIONS',
 			}
 			if (req.method() === 'OPTIONS') return route.fulfill({ headers, status: 204 })
-			const prompt = req.postDataJSON().messages.at(-1).content
+			const body = req.postDataJSON()
+			try {
+				checkRequest(body, mode)
+			} catch (error) {
+				errors.push(error.message)
+			}
+			const prompt = body.messages.at(-1).content
 			calls.push(prompt)
 			return route.fulfill({ headers, json: modelReply(mode, prompt, calls.length) })
 		})
@@ -220,10 +312,24 @@ async function run(browser, mode) {
 		await ctx.exposeBinding('relay', async ({ page }, { tabId, message, options }) => {
 			relays.push({ viaBackground: page === bg, tabId, message, options })
 			if (!connected) throw Error('Could not establish connection. Receiving end does not exist.')
-			return main.evaluate(deliver, {
-				message,
+			// Simulate fresh indices without changing any other page content. Translate
+			// them back for the real content script. A stale index will not hit the button.
+			const dispatch =
+				mode === 'cycle' && message.action === 'click_element'
+					? { ...message, payload: [message.payload[0] - indexOffset] }
+					: message
+			const reply = await main.evaluate(deliver, {
+				message: dispatch,
 				sender: { id, url: 'chrome-extension://' + id + '/' + manifest.background.service_worker },
 			})
+			if (mode === 'cycle' && message.action === 'get_browser_state') {
+				indexOffset += 10
+				reply.content = reply.content.replace(
+					/\[(\d+)\](?=<)/g,
+					(_, id) => `[${Number(id) + indexOffset}]`
+				)
+			}
+			return reply
 		})
 		await ctx.exposeBinding('inject', async ({ page }, request) => {
 			injections.push({ viaBackground: page === bg, request })
@@ -290,6 +396,9 @@ async function run(browser, mode) {
 			mixed: '请告诉我页面上显示的值',
 			hover: '请悬停在测试按钮上，告诉我显示的值',
 			copy: '请点击 Copy 按钮，将结果复制到剪贴板',
+			scroll: '查一下当前项目编号',
+			save: '请保存当前草稿',
+			cycle: '查一下详情里的项目编号',
 		}
 		const task = ui.getByRole('textbox', { name: '任务指令' })
 		await task.fill(instructions[mode] ?? '请在当前标签页点击「测试按钮」，告诉我结果')
@@ -327,7 +436,76 @@ async function run(browser, mode) {
 		}
 		if (mode === 'pinned') assert.equal(groups.length, 0)
 		assert.ok(!relays.some((r) => r.message.action === 'get_last_update_time'))
-		if (mode === 'forged' || mode === 'mixed') {
+		if (mode === 'scroll') {
+			assert.equal(calls.length, 2)
+			assert.equal(reads.length, 2)
+			const before = snapshot(calls[0])
+			assert.match(before, /0\.0 pages below/)
+			assert.match(before, /aria-expanded=true/)
+			assert.match(before, /复制/)
+			assert.ok(!before.includes(answer))
+			const pane = before.match(/\[(\d+)\]<[^>]*data-scrollable="bottom=178"/)
+			assert.ok(pane)
+			const scrolls = relays.filter((r) => r.message.action === 'scroll')
+			assert.equal(scrolls.length, 1)
+			const [payload] = scrolls[0].message.payload
+			assert.equal(payload.index, Number(pane[1]))
+			assert.equal(payload.pixels, 178)
+			assert.equal(payload.numPages, 0)
+			assert.equal(clicks.length, 0)
+			assert.equal(hits, 0)
+			assert.deepEqual(
+				await main.evaluate(() => [document.querySelector('#pane').scrollTop, window.scrollY]),
+				[178, 0]
+			)
+			assert.match(snapshot(calls[1]), /data-scrollable="top=178/)
+			assert.ok(snapshot(calls[1]).includes(answer))
+			assert.ok(transcript.includes(answer) && transcript.includes('已完成'))
+			assert.match(transcript, /页面原文见步骤\s*2/)
+		} else if (mode === 'save') {
+			assert.equal(calls.length, 2)
+			assert.equal(reads.length, 2)
+			assert.equal(clicks.length, 1)
+			assert.equal(hits, 1)
+			assert.equal(await main.locator('output').innerText(), '保存失败')
+			assert.ok(!snapshot(calls[0]).includes('保存失败'))
+			assert.ok(snapshot(calls[1]).includes('保存失败'))
+			const [record] = await (await ui.waitForFunction(sessions, 1)).jsonValue()
+			const last = record.history.at(-1).action
+			assert.equal(last.name, 'done')
+			assert.equal(last.input.success, false, 'A failed save cannot complete the task')
+			assert.ok(!transcript.includes('已完成'))
+		} else if (mode === 'cycle') {
+			const states = calls.map(snapshot)
+			const toggles = states
+				.slice(0, 4)
+				.map((s) => s.match(/\[(\d+)\]<button\b[^>]*aria-expanded=(true|false)[^>]*>详情/))
+			assert.ok(toggles.every(Boolean))
+			assert.deepEqual(
+				toggles.slice(0, 3).map((m) => m[2]),
+				['true', 'false', 'true']
+			)
+			assert.notEqual(toggles[0][1], toggles[2][1])
+			assert.ok(calls[3]?.includes('❌ Repeated action'), 'Missing repeat warning after A → B → A')
+			assert.equal(toggles[3][2], 'true')
+			assert.equal(calls.length, 5)
+			assert.equal(reads.length, 5)
+			const alternate = states[3].match(/\[(\d+)\]<button\b[^>]*>查看编号/)
+			assert.ok(alternate)
+			assert.deepEqual(
+				clicks.map((r) => r.message.payload[0]),
+				[Number(toggles[0][1]), Number(toggles[1][1]), Number(alternate[1])]
+			)
+			assert.equal(hits, 3)
+			const [record] = await (await ui.waitForFunction(sessions, 1)).jsonValue()
+			const blocked = record.history.find((event) =>
+				event.action?.output?.startsWith('❌ Repeated action')
+			)
+			assert.equal(blocked?.action.input.index, Number(toggles[2][1]))
+			assert.ok(states.slice(0, 4).every((s) => !s.includes(answer)))
+			assert.ok(states[4].includes(answer))
+			assert.ok(transcript.includes(answer) && transcript.includes('已完成'))
+		} else if (mode === 'forged' || mode === 'mixed') {
 			assert.equal(hits, 0)
 			assert.equal(clicks.length, mode === 'forged' ? 1 : 0)
 			assert.equal(calls.length, mode === 'forged' ? 2 : 1)

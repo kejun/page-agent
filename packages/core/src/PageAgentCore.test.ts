@@ -392,6 +392,18 @@ describe('Bounded waiting on repeated page observations', () => {
 		expect(getState).toHaveBeenCalledTimes(4)
 		await expect(agent.execute('new task')).resolves.toMatchObject({ success: true })
 	})
+	it('does not let regenerated indexes reset the wait limit', async () => {
+		const { agent, fetch } = fixture([
+			'[0]<button>Load />',
+			'*[3]<button>Load />',
+			'[7]<button>Load />',
+			'*[0]<button>Load />',
+		])
+		for (let i = 0; i < 3; i++) fetch.mockResolvedValueOnce(waitResponse(1))
+		fetch.mockResolvedValueOnce(doneResponse('Unneeded'))
+		await expect(agent.execute('monitor')).resolves.toMatchObject({ success: false })
+		expect(fetch).toHaveBeenCalledTimes(3)
+	})
 	it('continues if fresh content arrives on the final check', async () => {
 		const { agent, fetch } = fixture(['Loading', 'Loading', 'Loading', 'Ready'])
 		for (let i = 0; i < 3; i++) fetch.mockResolvedValueOnce(waitResponse(1))

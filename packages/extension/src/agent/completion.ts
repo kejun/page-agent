@@ -53,6 +53,59 @@ function contains(line: string, value: string): boolean {
 	return false
 }
 
+// A newly revealed ID can be returned without its field label. Never strip a
+// free-form prefix (e.g. "Not saved: ...") or take part of a longer value.
+const labeledId =
+	/^(?:(?:订单|记录|任务|工单|项目|用户)?编号|(?:(?:order|record|task|ticket|item|user) )?id) ?[:：] ?([a-z0-9][a-z0-9_.-]*)$/iu
+
+// Only imperative clauses imply a change. "Read the Save error" and
+// "查看保存失败的原因" are requests for facts, including negative facts.
+const changes: [RegExp, RegExp][] = [
+	[/^(?:保存|save\b)/iu, /^(?:已保存(?:草稿)?|保存成功|saved|save successful)$/iu],
+	[/^(?:提交|submit\b)/iu, /^(?:已提交|提交成功|submitted|submission successful)$/iu],
+	[/^(?:发送|send\b)/iu, /^(?:已发送|发送成功|sent)$/iu],
+	[
+		/^(?:删除|移除|(?:delete|remove)\b)/iu,
+		/^(?:已删除|删除成功|已移除|移除成功|deleted|removed)$/iu,
+	],
+	[/^(?:创建|新建|create\b)/iu, /^(?:已创建|创建成功|新建成功|created)$/iu],
+	[/^(?:发布|publish\b)/iu, /^(?:已发布|发布成功|published)$/iu],
+	[
+		/^(?:更新|修改|(?:update|modify)\b)/iu,
+		/^(?:已更新|更新成功|已修改|修改成功|updated|modified)$/iu,
+	],
+]
+function requestedChange(task: string): RegExp | undefined {
+	for (const clause of normalize(task)
+		.split(/然后|后(?=点)|并且?|再|[，,；;]|\b(?:and|then)\b/iu)
+		.reverse()) {
+		const command = clause
+			.trim()
+			.replace(/^(?:请|能否?|可以|麻烦)?(?:帮我|帮忙)?(?:在当前(?:标签页|页面)(?:上|中)?)?\s*/u, '')
+			.replace(/^(?:(?:can|could|would) you )?(?:please )?/iu, '')
+			.replace(/^(?:点击?|click (?:the )?)\s*[「“"']?/iu, '')
+			.replace(/^(?:把|将).{1,48}?(?=保存|提交|发送|删除|移除|发布|更新|修改)/u, '')
+		if (/^(?:.{2}(?:失败|错误)(?:的?原因|怎么|如何)|\w+ failed\b)/iu.test(command)) continue
+		const change = changes.find(([verb]) => verb.test(command))
+		if (change) return change[1]
+	}
+}
+
+function confirmation(line: string): string {
+	return line
+		.replace(/[。！.!]$/u, '')
+		.replace(/^(?:草稿|表单|消息|记录|订单|更改|设置|文件|邮件)/u, '')
+		.replace(/^已?成功/u, '已')
+		.replace(
+			/^(?:(?:your|the|all) )?(?:draft|form|message|record|changes|settings|file|email)(?: (?:has|have) been)? /iu,
+			''
+		)
+		.replace(/^successfully | successfully$/iu, '')
+}
+
+const conflictingStatus =
+	/失败|出错|未(?:能|成功|完成|保存|提交|发送|删除|创建|发布|更新|修改)|(?:处理|保存|提交|发送|删除|创建|发布|更新|修改)(?:中|错误)|\b(?:failed|not (?:saved|submitted|sent|deleted|created|published|updated)|pending|unsuccessful(?:ly)?|denied|cancelled|saving|submitting|sending|deleting|creating|publishing|updating)\b|^(?:错误|error)(?:[:：.!]|$)/iu
+
 // Accept formatting around literal values without dropping other words,
 // link targets or punctuation from the claim. Code fence contents stay literal.
 function answerLines(text: string): string[] {
@@ -195,14 +248,44 @@ export class ObservedPages {
 				? '没有在本次任务的页面中核实完整结果。请检查当前页面或展开相关内容后再试。'
 				: 'The full result could not be matched to this task’s pages. Check the page or reveal the relevant content and retry.',
 		}
-		const sources = [...this.pages.values()].reverse()
+		const expected = requestedChange(task)
+		const quotes = proposal.evidence?.map(normalize) ?? []
+		if (proposal.text.length > 32_768) return missing
+		const lines = answerLines(proposal.text)
+		if (!lines.length || lines.length > 100) return missing
+
+		let sources = [...this.pages.values()].reverse()
 		if (this.excerpt) sources.push(this.excerpt)
+		if (expected) {
+			missing.text = zh
+				? '未能在操作所在的标签页核实变更已成功。请先检查页面状态，避免重复提交。'
+				: 'The change could not be verified in the tab where it was attempted. Check the page before submitting again.'
+			// Only a fresh, direct observation of the affected tab can confirm a write.
+			if (!this.previous || this.failed) return missing
+			const changed = this.pages.get(this.previous.tabId)
+			if (changed?.url === undefined || changed.step <= this.previous.step) return missing
+			const prior = new Set(this.previous.lines)
+			const fresh = changed.lines.filter((line) => !prior.has(line))
+			if (fresh.some((line) => conflictingStatus.test(line))) return missing
+			if (
+				![...lines, ...quotes].some(
+					(line) => expected.test(confirmation(line)) && fresh.includes(line)
+				)
+			)
+				return missing
+			sources = [changed]
+		}
 		const find = (value: string): Source | undefined => {
 			if (!value) return
+			const allowId = !expected && !this.failed && /\d/.test(value)
 			const matches = (s: Source, exact = false) =>
 				s.url === value ||
 				s.title === value ||
-				s.lines.some((line) => (exact ? line === value : contains(line, value)))
+				s.lines.some((line) =>
+					exact
+						? line === value || (allowId && labeledId.exec(line)?.[1] === value)
+						: contains(line, value)
+				)
 			return sources.find((source) => {
 				// Keep independent tab excerpts usable. On the altered page
 				// require fresh evidence after a press, including uncertain ones.
@@ -213,12 +296,8 @@ export class ObservedPages {
 				return matches(source, this.failed || this.previous?.tabId === source.tabId)
 			})
 		}
-		const quotes = proposal.evidence?.map(normalize) ?? []
 		const proof = quotes.map(find)
 		if (proof.some((source) => !source)) return missing
-		if (proposal.text.length > 32_768) return missing
-		const lines = answerLines(proposal.text)
-		if (!lines.length || lines.length > 100) return missing
 		const hits = lines.map(find)
 		if (hits.every(Boolean)) {
 			return {
