@@ -117,7 +117,7 @@ export function HistoryList({
 				)}
 				{!loading && !error && sessions.length === 0 && (
 					<div className="flex flex-col items-center justify-center h-2/3 gap-3 text-muted-foreground">
-						<History className="size-7 text-indigo-600 dark:text-indigo-400" />
+						<History className="size-7 text-brand dark:text-brand-400" />
 						<p className="text-sm font-medium">{t('No history yet', '暂无历史记录')}</p>
 					</div>
 				)}
@@ -145,14 +145,14 @@ export function HistoryList({
 							) : failed ? (
 								<CircleAlert className="size-4 shrink-0 mt-0.5 text-red-600 dark:text-red-400" />
 							) : (
-								<CheckCircle2 className="size-4 shrink-0 mt-0.5 text-indigo-600 dark:text-indigo-400" />
+								<CheckCircle2 className="size-4 shrink-0 mt-0.5 text-brand dark:text-brand-400" />
 							)}
 							<div className="flex-1 min-w-0">
 								<button
 									type="button"
 									onClick={() => onSelect(session.id)}
 									title={session.task}
-									className="block w-full text-left text-[13px] font-medium leading-5 hover:text-indigo-600 dark:hover:text-indigo-400 cursor-pointer after:absolute after:inset-0"
+									className="block w-full text-left text-[13px] font-medium leading-5 hover:text-brand dark:hover:text-brand-400 cursor-pointer after:absolute after:inset-0"
 								>
 									<span className="line-clamp-2 wrap-anywhere" dir="auto">
 										{session.task}
@@ -167,7 +167,7 @@ export function HistoryList({
 											variant="ghost"
 											size="icon-sm"
 											onClick={() => onRerun(session.task)}
-											className="size-7 cursor-pointer hover:text-indigo-600 dark:hover:text-indigo-400"
+											className="size-7 cursor-pointer hover:text-brand dark:hover:text-brand-400"
 											title={t('Run task again', '再次执行')}
 											aria-label={t(
 												`Run history task again: ${session.task}`,

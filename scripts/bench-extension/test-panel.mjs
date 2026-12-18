@@ -4,6 +4,8 @@ export async function testPanel(panel, dummyKey) {
 	const button = (name) => panel.getByRole('button', { name, exact: true })
 	const task = panel.getByRole('textbox', { name: 'Task', exact: true })
 	const key = panel.locator('#jev-api-key')
+	const brand = 'rgb(13, 108, 242)'
+	const background = async (el) => el.evaluate((node) => getComputedStyle(node).backgroundColor)
 	const settings = button('Settings')
 	const history = button('History')
 	const toggle = panel.getByRole('switch', { name: 'Jev acceleration', exact: true })
@@ -15,7 +17,14 @@ export async function testPanel(panel, dummyKey) {
 	await button('Open an item from a menu').click()
 	const draft = await task.inputValue()
 	assert.match(draft, /dialog/)
+	await panel.waitForFunction(
+		() =>
+			getComputedStyle(document.querySelector('button[aria-label="Send"]')).backgroundColor ===
+			'rgb(13, 108, 242)'
+	)
+	assert.equal(await background(button('Send')), brand)
 	await settings.click()
+	assert.equal(await background(toggle), brand)
 	await key.fill(dummyKey)
 	assert.equal(
 		await panel.getByRole('checkbox', { name: 'Match saved tasks with Jev' }).isChecked(),

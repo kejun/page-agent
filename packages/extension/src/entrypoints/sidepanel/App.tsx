@@ -201,12 +201,12 @@ function Panel({ agent }: { agent: ReturnType<typeof useAgent> }) {
 					<div className="mx-auto max-w-xl space-y-5 px-4 pt-3 pb-5">
 						<div
 							dir="auto"
-							className="ml-auto w-fit max-w-[93%] whitespace-pre-wrap break-words rounded-2xl rounded-tr-sm bg-indigo-50 px-3.5 py-2.5 text-[13px] leading-relaxed text-indigo-950 dark:bg-indigo-950 dark:text-indigo-100"
+							className="ml-auto w-fit max-w-[93%] whitespace-pre-wrap break-words rounded-2xl rounded-tr-sm bg-brand-50 px-3.5 py-2.5 text-[13px] leading-relaxed text-brand-950 dark:bg-brand-950 dark:text-brand-100"
 						>
 							{last.tabs.length > 0 && (
 								<div
 									title={last.tabs.map((tab) => tab.title).join(' · ')}
-									className="mb-1 text-xs font-medium text-indigo-600 dark:text-indigo-300 truncate"
+									className="mb-1 text-xs font-medium text-brand dark:text-brand-300 truncate"
 								>
 									{last.tabs.length === 1
 										? last.tabs[0].title
@@ -231,7 +231,7 @@ function Panel({ agent }: { agent: ReturnType<typeof useAgent> }) {
 										role="status"
 										className="flex gap-2 items-center text-xs text-muted-foreground"
 									>
-										<span className="size-2 rounded-full bg-indigo-500 animate-pulse" />
+										<span className="size-2 rounded-full bg-brand animate-pulse" />
 										{t('Working…', '正在执行…')}
 									</p>
 								)}
@@ -271,7 +271,7 @@ function Panel({ agent }: { agent: ReturnType<typeof useAgent> }) {
 					</p>
 				)}
 				<form
-					className="relative rounded-[18px] border border-input bg-card p-2.5 shadow-[0_3px_14px_rgba(34,36,69,0.06)] focus-within:border-indigo-400 focus-within:ring-2 focus-within:ring-indigo-400/10"
+					className="relative rounded-[18px] border border-input bg-card p-2.5 shadow-[0_3px_14px_rgba(15,63,111,0.06)] focus-within:border-brand focus-within:ring-2 focus-within:ring-brand/10"
 					onSubmit={(e) => {
 						e.preventDefault()
 						run(draft, tabs)
@@ -336,7 +336,7 @@ function Panel({ agent }: { agent: ReturnType<typeof useAgent> }) {
 								disabled={!ready || !draft.trim()}
 								aria-label={t('Send', '发送')}
 								title={t('Send · Enter', '发送 · Enter')}
-								className="rounded-full bg-indigo-600 text-white disabled:bg-muted disabled:text-muted-foreground disabled:opacity-100 hover:bg-indigo-700"
+								className="rounded-full bg-brand text-white disabled:bg-muted disabled:text-muted-foreground disabled:opacity-100 hover:bg-brand-700"
 							>
 								<ArrowUp className="size-5" />
 							</Button>

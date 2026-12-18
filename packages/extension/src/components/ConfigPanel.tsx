@@ -280,7 +280,7 @@ export function ConfigPanel({ config, jev, jevError, onSave, onClose, onClear }:
 				<div className="mx-auto max-w-xl px-5">
 					<section className="space-y-3 border-b py-5">
 						<h2 className="flex items-center gap-2 text-[14px] font-semibold">
-							<Bot className="size-[18px] text-indigo-500" />
+							<Bot className="size-[18px] text-brand" />
 							{t('Chat model', '聊天模型')}
 						</h2>
 						<div>
@@ -337,7 +337,7 @@ export function ConfigPanel({ config, jev, jevError, onSave, onClose, onClear }:
 					<section className="space-y-3 border-b py-5">
 						<div className="flex items-center justify-between gap-2">
 							<h2 className="flex items-center gap-2 text-[14px] font-semibold">
-								<Zap className="size-[18px] text-indigo-500" />
+								<Zap className="size-[18px] text-brand" />
 								{t('Jev acceleration', 'Jev 加速')}
 							</h2>
 							<Switch
@@ -385,7 +385,7 @@ export function ConfigPanel({ config, jev, jevError, onSave, onClose, onClear }:
 								{acc.apiKey && (
 									<button
 										type="button"
-										className="text-xs font-medium text-indigo-600 dark:text-indigo-300"
+										className="text-xs font-medium text-brand dark:text-brand-300"
 										onClick={() => setAcc({ ...acc, apiKey: '', matchTasks: false })}
 									>
 										{t('Remove key', '移除密钥')}

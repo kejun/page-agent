@@ -47,6 +47,7 @@ export function MotionOverlay({ active }: { active: boolean }) {
 			const mode = document.documentElement.classList.contains('dark') ? 'dark' : 'light'
 			const motion = new Motion({
 				mode,
+				colors: ['rgb(13, 108, 242)', 'rgb(86, 169, 255)', 'rgb(13, 108, 242)', 'rgb(8, 89, 203)'],
 				borderWidth: 4,
 				borderRadius: 14,
 				glowWidth: mode === 'dark' ? 120 : 60,
@@ -96,19 +97,19 @@ function PageMark() {
 		<svg viewBox="0 0 152 102" width="144" height="96" aria-hidden="true" className="mx-auto">
 			<defs>
 				<linearGradient id="tabs" x1="0" x2="1" y1="0" y2="1">
-					<stop stopColor="#aaa7ff" />
-					<stop offset="1" stopColor="#7265ee" />
+					<stop stopColor="var(--color-brand-300)" />
+					<stop offset="1" stopColor="var(--color-brand)" />
 				</linearGradient>
 				<linearGradient id="cursor" x1="0" x2="0.8" y1="0" y2="1">
-					<stop stopColor="#746bf9" />
-					<stop offset="1" stopColor="#392dbe" />
+					<stop stopColor="#369dff" />
+					<stop offset="1" stopColor="var(--color-brand-700)" />
 				</linearGradient>
 			</defs>
 			<g transform="rotate(10 77 49)">
 				<rect x="46" y="15" width="78" height="56" rx="9" fill="url(#tabs)" />
-				<path d="M54 24h24" stroke="#e9e9ff" strokeWidth="3" strokeLinecap="round" />
+				<path d="M54 24h24" stroke="var(--color-brand-100)" strokeWidth="3" strokeLinecap="round" />
 			</g>
-			<g transform="rotate(-6 66 50)" className="drop-shadow-[0_4px_8px_rgba(47,46,112,0.09)]">
+			<g transform="rotate(-6 66 50)" className="drop-shadow-[0_4px_8px_rgba(13,90,180,0.09)]">
 				<rect
 					x="24"
 					y="22"
@@ -116,17 +117,17 @@ function PageMark() {
 					height="60"
 					rx="9"
 					fill="var(--card)"
-					stroke="#9a98df"
+					stroke="var(--color-brand-300)"
 					strokeWidth="1.5"
 				/>
-				<path d="M25 37h82" stroke="#bbbbed" />
+				<path d="M25 37h82" stroke="var(--color-brand-200)" />
 				{[33, 39, 45].map((x) => (
-					<circle key={x} cx={x} cy="30" r="1.6" fill="#928ce1" />
+					<circle key={x} cx={x} cy="30" r="1.6" fill="var(--color-brand-400)" />
 				))}
-				<path d="M36 48h34M36 56h50" stroke="#a9a7d8" strokeWidth="3.5" strokeLinecap="round" />
-				<rect x="34" y="64" width="26" height="9" fill="#8278ef" rx="3" />
+				<path d="M36 48h34M36 56h50" stroke="#91b7e2" strokeWidth="3.5" strokeLinecap="round" />
+				<rect x="34" y="64" width="26" height="9" fill="var(--color-brand)" rx="3" />
 			</g>
-			<g fill="none" stroke="#7871df" strokeWidth="2" strokeLinecap="round">
+			<g fill="none" stroke="var(--color-brand)" strokeWidth="2" strokeLinecap="round">
 				<path d="M22 12v6m-3-3h6m104 48v7m-3.5-3.5h7M83 62l-4-4m12 1v-5m-11 16h-6" />
 			</g>
 			<path
@@ -211,17 +212,17 @@ export function EmptyState({
 							type="button"
 							title={prompt}
 							onClick={() => onDraft(prompt)}
-							className="group flex items-center gap-3 rounded-xl border bg-card px-3.5 py-3 text-left text-[13px] font-medium transition-colors hover:border-indigo-300 hover:bg-indigo-50/50 dark:hover:bg-indigo-950/40"
+							className="group flex items-center gap-3 rounded-xl border bg-card px-3.5 py-3 text-left text-[13px] font-medium transition-colors hover:border-brand-300 hover:bg-brand-50/50 dark:hover:bg-brand-950/40"
 						>
 							<Icon
 								aria-hidden="true"
-								className="size-[17px] shrink-0 text-indigo-500 dark:text-indigo-300"
+								className="size-[17px] shrink-0 text-brand dark:text-brand-300"
 								strokeWidth={1.8}
 							/>
 							{label}
 							<ArrowUpLeft
 								aria-hidden="true"
-								className="ml-auto size-3.5 text-muted-foreground/65 group-hover:text-indigo-500"
+								className="ml-auto size-3.5 text-muted-foreground/65 group-hover:text-brand"
 							/>
 						</button>
 					))}

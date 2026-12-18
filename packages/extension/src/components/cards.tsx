@@ -46,7 +46,7 @@ function CopyButton({ text, label }: { text: string; label: string }) {
 	return (
 		<button
 			type="button"
-			className="inline-flex items-center gap-1 rounded px-1.5 py-1 text-xs text-muted-foreground hover:text-indigo-600 dark:hover:text-indigo-400 hover:bg-muted cursor-pointer"
+			className="inline-flex items-center gap-1 rounded px-1.5 py-1 text-xs text-muted-foreground hover:text-brand dark:hover:text-brand-400 hover:bg-muted cursor-pointer"
 			onClick={async () => {
 				try {
 					await navigator.clipboard.writeText(text)
@@ -98,7 +98,7 @@ function RawSection({ rawRequest, rawResponse }: { rawRequest?: unknown; rawResp
 							key={key}
 							aria-expanded={tab === key}
 							onClick={() => setTab(tab === key ? null : key)}
-							className="text-xs text-muted-foreground cursor-pointer hover:underline aria-expanded:text-indigo-600 dark:aria-expanded:text-indigo-400"
+							className="text-xs text-muted-foreground cursor-pointer hover:underline aria-expanded:text-brand dark:aria-expanded:text-brand-400"
 						>
 							{key === 'request' ? t('Raw Request', '请求原文') : t('Raw Response', '响应原文')}
 						</button>
@@ -183,7 +183,7 @@ function StepCard({ event }: { event: AgentStepEvent }) {
 				<div
 					className={cn(
 						'flex items-center gap-1.5 text-xs font-medium',
-						success ? 'text-indigo-600 dark:text-indigo-400' : 'text-red-700 dark:text-red-400'
+						success ? 'text-brand dark:text-brand-400' : 'text-red-700 dark:text-red-400'
 					)}
 				>
 					{success ? <CheckCircle2 className="size-4" /> : <CircleAlert className="size-4" />}
@@ -313,7 +313,7 @@ export function ActivityCard({ activity }: { activity: AgentActivity }) {
 		<div
 			role="status"
 			className={cn(
-				'flex items-center gap-2 py-1 text-[13px] text-indigo-600 dark:text-indigo-400',
+				'flex items-center gap-2 py-1 text-[13px] text-brand dark:text-brand-400',
 				activity.type === 'error' && 'text-red-700 dark:text-red-300'
 			)}
 		>

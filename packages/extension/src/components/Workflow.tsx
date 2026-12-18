@@ -203,7 +203,7 @@ export function WorkflowResults({
 	const showProblem = phase === 'failed' && !lanes.some((row) => row.current > 0)
 	const icon = {
 		pending: <Circle className="size-4 text-muted-foreground/50" />,
-		running: <Loader2 className="size-4 animate-spin text-indigo-500" />,
+		running: <Loader2 className="size-4 animate-spin text-brand" />,
 		completed: <CheckCircle2 className="size-4 text-emerald-600 dark:text-emerald-400" />,
 		stopped: <PauseCircle className="size-4 text-muted-foreground" />,
 		failed: <CircleAlert className="size-4 text-amber-600 dark:text-amber-400" />,
@@ -245,7 +245,7 @@ export function WorkflowResults({
 										type="button"
 										title={t('View page', '查看页面')}
 										aria-label={t('View ', '查看 ') + lane.title}
-										className="-m-1 rounded-md p-1 text-muted-foreground hover:text-indigo-500"
+										className="-m-1 rounded-md p-1 text-muted-foreground hover:text-brand"
 										onClick={async () => {
 											try {
 												const tab = await chrome.tabs.get(lane.tabId)

@@ -3,6 +3,17 @@
 
 @custom-variant dark (&:is(.dark *));
 
+@theme {
+	--color-brand: #0d6cf2;
+	--color-brand-50: #ecf5ff;
+	--color-brand-100: #dbecff;
+	--color-brand-200: #b6d8ff;
+	--color-brand-300: #85bfff;
+	--color-brand-400: #63aaff;
+	--color-brand-700: #0859cb;
+	--color-brand-950: #102e57;
+}
+
 :root {
 	--background: oklch(1 0 0);
 	--foreground: oklch(0.145 0 0);
@@ -159,14 +170,14 @@
 
 /* Side panel only. The extension hub shares the base stylesheet. */
 .task-panel {
-	--primary: #5046db;
+	--primary: var(--color-brand);
 	--primary-foreground: #fff;
-	--ring: #8982ec;
-	--foreground: #202238;
-	--muted-foreground: #64697b;
-	--muted: #f5f6fa;
-	--border: #e5e6ef;
-	--input: #dcdee8;
+	--ring: var(--color-brand);
+	--foreground: #17263c;
+	--muted-foreground: #5c6c80;
+	--muted: #f3f7fb;
+	--border: #e1e8f1;
+	--input: #d9e2ee;
 	color: var(--foreground);
 	background: var(--background);
 	font-family:
@@ -176,14 +187,13 @@
 	line-height: 1.5;
 }
 .dark .task-panel {
-	--background: #16171e;
-	--foreground: #eeeef5;
-	--card: #1e1f29;
-	--muted: #242531;
-	--muted-foreground: #adb1c5;
-	--border: #343645;
-	--input: #414353;
-	--primary: #6559ea;
+	--background: #111821;
+	--foreground: #eaf1f9;
+	--card: #192230;
+	--muted: #202e40;
+	--muted-foreground: #a8b9cd;
+	--border: #2e4056;
+	--input: #3c5069;
 }
 .task-panel button:not(:disabled),
 .task-panel summary,

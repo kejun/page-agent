@@ -65,7 +65,7 @@ export function HistoryDetail({
 							variant="ghost"
 							size="sm"
 							onClick={() => onRerun(session.task)}
-							className="text-xs text-indigo-600 hover:text-indigo-700 dark:text-indigo-400 dark:hover:text-indigo-300 cursor-pointer"
+							className="text-xs text-brand hover:text-brand-700 dark:text-brand-400 dark:hover:text-brand-300 cursor-pointer"
 						>
 							<RotateCcw className="size-3.5" />
 							{t('Run again', '再次执行')}

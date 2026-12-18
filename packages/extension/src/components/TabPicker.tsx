@@ -56,7 +56,7 @@ export function TabPicker({
 				className={
 					'flex items-center gap-0.5 rounded-lg p-0.5 ' +
 					(selected
-						? 'bg-indigo-50 text-indigo-700 dark:bg-indigo-950 dark:text-indigo-200'
+						? 'bg-brand-50 text-brand-700 dark:bg-brand-950 dark:text-brand-200'
 						: 'text-muted-foreground hover:bg-muted')
 				}
 			>
@@ -97,7 +97,7 @@ export function TabPicker({
 			</div>
 			{open && (
 				<div
-					className="absolute inset-x-0 z-20 bottom-[calc(100%+8px)] flex max-h-[clamp(205px,calc(100dvh-100%-76px),420px)] flex-col overflow-hidden rounded-2xl border bg-card shadow-[0_8px_32px_rgba(24,27,59,.13)]"
+					className="absolute inset-x-0 z-20 bottom-[calc(100%+8px)] flex max-h-[clamp(205px,calc(100dvh-100%-76px),420px)] flex-col overflow-hidden rounded-2xl border bg-card shadow-[0_8px_32px_rgba(15,47,93,.13)]"
 					role="group"
 					aria-label={title}
 				>
