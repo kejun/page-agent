@@ -11,6 +11,8 @@ export class SimulatorMask extends EventTarget {
 	motion: Motion | null = null
 
 	#disposed = false
+	#hideTimer?: number
+	#frame?: number
 
 	#cursor = document.createElement('div')
 
@@ -76,8 +78,6 @@ export class SimulatorMask extends EventTarget {
 
 		document.body.appendChild(this.wrapper)
 
-		this.#moveCursorToTarget()
-
 		// global events
 		// @note Mask should be isolated from the rest of the code.
 		// Global events are easier to manage and cleanup.
@@ -130,8 +130,21 @@ export class SimulatorMask extends EventTarget {
 		this.wrapper.appendChild(this.#cursor)
 	}
 
+	#scheduleMovement() {
+		if (!this.shown || this.#disposed || this.#frame !== undefined) return
+		if (
+			this.#currentCursorX === this.#targetCursorX &&
+			this.#currentCursorY === this.#targetCursorY
+		)
+			return
+		this.#frame = requestAnimationFrame(() => {
+			this.#frame = undefined
+			this.#moveCursorToTarget()
+		})
+	}
+
 	#moveCursorToTarget() {
-		if (this.#disposed) return
+		if (this.#disposed || !this.shown) return
 
 		const newX = this.#currentCursorX + (this.#targetCursorX - this.#currentCursorX) * 0.2
 		const newY = this.#currentCursorY + (this.#targetCursorY - this.#currentCursorY) * 0.2
@@ -156,7 +169,7 @@ export class SimulatorMask extends EventTarget {
 			this.#cursor.style.top = `${this.#currentCursorY}px`
 		}
 
-		requestAnimationFrame(() => this.#moveCursorToTarget())
+		this.#scheduleMovement()
 	}
 
 	setCursorPosition(x: number, y: number) {
@@ -164,6 +177,7 @@ export class SimulatorMask extends EventTarget {
 
 		this.#targetCursorX = x
 		this.#targetCursorY = y
+		this.#scheduleMovement()
 	}
 
 	triggerClickAnimation() {
@@ -178,6 +192,7 @@ export class SimulatorMask extends EventTarget {
 	show() {
 		if (this.shown || this.#disposed) return
 
+		window.clearTimeout(this.#hideTimer)
 		this.shown = true
 		this.motion?.start()
 		this.motion?.fadeIn()
@@ -202,13 +217,15 @@ export class SimulatorMask extends EventTarget {
 
 		this.#cursor.classList.remove(cursorStyles.clicking)
 
-		setTimeout(() => {
+		this.#hideTimer = window.setTimeout(() => {
 			this.wrapper.classList.remove(styles.visible)
 		}, 800) // Match the animation duration
 	}
 
 	dispose() {
 		this.#disposed = true
+		window.clearTimeout(this.#hideTimer)
+		if (this.#frame !== undefined) cancelAnimationFrame(this.#frame)
 		this.motion?.dispose()
 		this.wrapper.remove()
 		this.dispatchEvent(new Event('dispose'))
