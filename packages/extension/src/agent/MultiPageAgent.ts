@@ -2,6 +2,7 @@ import { type AgentConfig, PageAgentCore } from '@page-agent/core'
 
 import { RemotePageController } from './RemotePageController'
 import { TabsController } from './TabsController'
+import { createReadTabsTool, supportsParallelReads } from './parallel/readTabs'
 import SYSTEM_PROMPT from './system_prompt.md?raw'
 import { createTabTools } from './tabTools'
 
@@ -14,6 +15,10 @@ function detectLanguage(): 'en-US' | 'zh-CN' {
 interface MultiPageAgentConfig extends AgentConfig {
 	includeInitialTab?: boolean
 	experimentalIncludeAllTabs?: boolean
+	/** Use guarded clicks and a bounded wait for local updates. Off by default. */
+	fastClicks?: boolean
+	/** Allow side-panel chat to request short excerpts from tracked tabs. Off by default. */
+	parallelReads?: boolean
 }
 
 /**
@@ -25,8 +30,15 @@ export class MultiPageAgent extends PageAgentCore {
 	constructor(config: MultiPageAgentConfig) {
 		// multi page controller
 		const tabsController = new TabsController()
-		const pageController = new RemotePageController(tabsController)
+		const pageController = new RemotePageController(tabsController, config.fastClicks === true)
 		const customTools = createTabTools(tabsController)
+		if (
+			config.parallelReads === true &&
+			supportsParallelReads(config.baseURL) &&
+			location.href === chrome.runtime.getURL('sidepanel.html')
+		) {
+			customTools.read_tabs = createReadTabsTool(tabsController)
+		}
 
 		// system prompt - auto-detect language if not specified
 		const language = config.language ?? detectLanguage()
@@ -40,7 +52,7 @@ export class MultiPageAgent extends PageAgentCore {
 		const experimentalIncludeAllTabs = config.experimentalIncludeAllTabs ?? false
 
 		/**
-		 * Project agent status into chrome.storage. The content script polls
+		 * Project agent status into chrome.storage. The content script watches
 		 * `isAgentRunning` + `agentHeartbeat` (eventually consistent by design).
 		 *
 		 * When the agent is in side-panel and user closed the side-panel.
@@ -94,7 +106,14 @@ export class MultiPageAgent extends PageAgentCore {
 				heartBeatInterval = null
 			}
 
-			chrome.storage.local.set({ isAgentRunning: running }).catch(console.error)
+			const update = running
+				? chrome.storage.local.set({
+						isAgentRunning: true,
+						agentHeartbeat: Date.now(),
+						currentTabId: null,
+					})
+				: chrome.storage.local.set({ isAgentRunning: false })
+			update.catch(console.error)
 		})
 	}
 }

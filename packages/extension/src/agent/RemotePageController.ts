@@ -11,6 +11,7 @@ function sendMessage(message: {
 	action: string
 	targetTabId: number
 	payload?: any
+	fastClicks?: boolean
 }): Promise<any> {
 	return chrome.runtime.sendMessage(message).catch((error) => {
 		console.error(PREFIX, message.action, error)
@@ -26,7 +27,10 @@ function sendMessage(message: {
 export class RemotePageController {
 	tabsController: TabsController
 
-	constructor(tabsController: TabsController) {
+	constructor(
+		tabsController: TabsController,
+		private readonly fastClicks = false
+	) {
 		this.tabsController = tabsController
 	}
 
@@ -112,8 +116,9 @@ export class RemotePageController {
 
 	async clickElement(...args: any[]): Promise<DomActionReturn> {
 		const res = await this.remoteCallDomAction('click_element', args)
-		// @note may cause page navigation, wait for 1 second to ensure the page loading started
-		await new Promise((resolve) => setTimeout(resolve, 1000))
+		// In fast mode the content script waits locally. The next step still syncs tabs
+		// and waits for the current tab to finish navigating.
+		if (!this.fastClicks) await new Promise((resolve) => setTimeout(resolve, 1000))
 		return res
 	}
 
@@ -143,11 +148,16 @@ export class RemotePageController {
 	dispose(): void {}
 
 	private async remoteCallDomAction(action: string, payload: any[]): Promise<DomActionReturn> {
-		if (!this.currentTabId) {
+		const targetTabId = this.currentTabId
+		if (!targetTabId) {
 			return { success: false, message: 'RemotePageController not initialized.' }
 		}
 
-		if (!isContentScriptAllowed(await this.getCurrentUrl())) {
+		const url = await this.getCurrentUrl()
+		if (this.currentTabId !== targetTabId) {
+			return { success: false, message: 'Active tab changed before dispatch. Observe again.' }
+		}
+		if (!isContentScriptAllowed(url)) {
 			return {
 				success: false,
 				message:
@@ -155,12 +165,22 @@ export class RemotePageController {
 			}
 		}
 
-		return sendMessage({
+		const fast = this.fastClicks && (action === 'click_element' || action === 'input_text')
+		const result = await sendMessage({
 			type: 'PAGE_CONTROL',
-			action: action,
-			targetTabId: this.currentTabId!,
+			action,
+			targetTabId,
 			payload,
+			...(fast && { fastClicks: true }),
 		})
+		// A navigation can close the response port after an action was dispatched.
+		if (fast && typeof result?.message !== 'string') {
+			return {
+				success: false,
+				message: `Action outcome unknown (${result?.error ?? 'no response'}). Check the page before retrying.`,
+			}
+		}
+		return result
 	}
 }
 

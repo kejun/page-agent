@@ -22,6 +22,8 @@ export interface AdvancedConfig {
 	systemInstruction?: string
 	experimentalLlmsTxt?: boolean
 	experimentalIncludeAllTabs?: boolean
+	fastClicks?: boolean
+	parallelReads?: boolean
 	disableNamedToolChoice?: boolean
 }
 
@@ -120,6 +122,8 @@ export function useAgent(): UseAgentResult {
 			systemInstruction,
 			experimentalLlmsTxt,
 			experimentalIncludeAllTabs,
+			fastClicks,
+			parallelReads,
 			disableNamedToolChoice,
 			...llmConfig
 		}: ExtConfig) => {
@@ -134,6 +138,8 @@ export function useAgent(): UseAgentResult {
 				systemInstruction,
 				experimentalLlmsTxt,
 				experimentalIncludeAllTabs,
+				fastClicks,
+				parallelReads,
 				disableNamedToolChoice,
 			}
 			await chrome.storage.local.set({ advancedConfig })

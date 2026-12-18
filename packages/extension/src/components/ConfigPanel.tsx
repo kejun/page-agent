@@ -15,6 +15,7 @@ import { useEffect, useState } from 'react'
 import { siGithub } from 'simple-icons'
 
 import { DEMO_BASE_URL, DEMO_MODEL, isTestingEndpoint } from '@/agent/constants'
+import { supportsParallelReads } from '@/agent/parallel/readTabs'
 import type { ExtConfig, LanguagePreference } from '@/agent/useAgent'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -39,6 +40,9 @@ export function ConfigPanel({ config, onSave, onClose }: ConfigPanelProps) {
 	const [experimentalIncludeAllTabs, setExperimentalIncludeAllTabs] = useState(
 		config?.experimentalIncludeAllTabs ?? false
 	)
+	const [fastClicks, setFastClicks] = useState(config?.fastClicks === true)
+	const readsAllowed = supportsParallelReads(baseURL)
+	const [parallelReads, setParallelReads] = useState(config?.parallelReads === true)
 	const [disableNamedToolChoice, setDisableNamedToolChoice] = useState(
 		config?.disableNamedToolChoice ?? false
 	)
@@ -60,6 +64,8 @@ export function ConfigPanel({ config, onSave, onClose }: ConfigPanelProps) {
 		setSystemInstruction(config?.systemInstruction ?? '')
 		setExperimentalLlmsTxt(config?.experimentalLlmsTxt ?? false)
 		setExperimentalIncludeAllTabs(config?.experimentalIncludeAllTabs ?? false)
+		setFastClicks(config?.fastClicks === true)
+		setParallelReads(config?.parallelReads === true)
 		setDisableNamedToolChoice(config?.disableNamedToolChoice ?? false)
 	}
 
@@ -107,6 +113,8 @@ export function ConfigPanel({ config, onSave, onClose }: ConfigPanelProps) {
 				systemInstruction: systemInstruction || undefined,
 				experimentalLlmsTxt,
 				experimentalIncludeAllTabs,
+				fastClicks,
+				parallelReads: parallelReads && readsAllowed,
 				disableNamedToolChoice,
 			})
 		} finally {
@@ -316,6 +324,34 @@ export function ConfigPanel({ config, onSave, onClose }: ConfigPanelProps) {
 						<span className="text-xs text-muted-foreground">Experimental llms.txt support</span>
 						<Switch checked={experimentalLlmsTxt} onCheckedChange={setExperimentalLlmsTxt} />
 					</label>
+
+					<div className="flex flex-col gap-1.5">
+						<label className="flex items-center justify-between cursor-pointer">
+							<span className="text-xs text-muted-foreground">Fast clicks (experimental)</span>
+							<Switch checked={fastClicks} onCheckedChange={setFastClicks} />
+						</label>
+						<p className="text-[10px] text-muted-foreground">
+							Shortens click delays and checks for covered controls. Slow pages may still be
+							updating when the agent reads them.
+						</p>
+					</div>
+
+					<div className="flex flex-col gap-1.5">
+						<label className="flex items-center justify-between cursor-pointer">
+							<span className="text-xs text-muted-foreground">Read tabs in parallel</span>
+							<Switch
+								checked={parallelReads && readsAllowed}
+								disabled={!readsAllowed}
+								onCheckedChange={setParallelReads}
+								aria-describedby="parallel-reads-notice"
+							/>
+						</label>
+						<p id="parallel-reads-notice" className="text-[10px] text-muted-foreground">
+							Side-panel chat can read 2–4 tracked tabs at once. Excerpts go to your configured chat
+							provider and are saved in local history.
+							{!readsAllowed && ' Choose your own provider to enable this option.'}
+						</p>
+					</div>
 
 					<label className="flex items-center justify-between cursor-pointer">
 						<span className="text-xs text-muted-foreground">Experimental include all tabs</span>

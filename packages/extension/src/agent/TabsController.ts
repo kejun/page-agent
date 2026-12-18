@@ -1,4 +1,5 @@
 import { isContentScriptAllowed } from './RemotePageController'
+import type { SourceTab } from './parallel/batch'
 
 const PREFIX = '[TabsController]'
 
@@ -250,6 +251,13 @@ export class TabsController {
 
 		this.currentTabId = tabId
 		await chrome.storage.local.set({ currentTabId: tabId })
+	}
+
+	/** Return a snapshot from the current task only, with no implicit lookup of other tabs. */
+	getTrackedTab(tabId: number): SourceTab | undefined {
+		const tab = this.tabs.find((entry) => entry.id === tabId)
+		if (this.disposed || this.windowId === null || !tab?.url || tab.status !== 'complete') return
+		return { id: tab.id, windowId: this.windowId, url: tab.url, title: tab.title ?? '' }
 	}
 
 	async getTabInfo(tabId: number): Promise<{ title: string; url: string }> {
