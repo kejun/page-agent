@@ -20,7 +20,7 @@
  * @edit make sure attributes exist for interactive candidates.
  * @edit fix "aria-*" attributes check
  */
-import { clickSurface, isVisibleCheckable } from '../../dropdown'
+import { clickSurface, equivalentChild, isVisibleCheckable } from '../../dropdown'
 import { hoverTarget, isSelectClear } from '../hoverReveal'
 
 export default (
@@ -48,7 +48,7 @@ export default (
 		args
 
 	const { doHighlightElements, focusHighlightIndex, viewportExpansion, debugMode } = args
-	let highlightIndex = 0 // Reset highlight index
+	const indexed = []
 
 	/**
 	 * @edit add `extra` field for extra data
@@ -974,7 +974,6 @@ export default (
 
 		const interactiveRoles = new Set([
 			'button', // Directly clickable element
-			// 'link',            // Clickable link
 			'menu', // Menu container (ARIA menus)
 			'menubar', // Menu bar container
 			'menuitem', // Clickable menu item
@@ -1001,6 +1000,14 @@ export default (
 			(ariaRole && interactiveRoles.has(ariaRole))
 
 		if (hasInteractiveRole) return true
+
+		// Only promote these roles inside an option. A standalone tree row
+		// may expose separate pointer targets for expansion and selection.
+		if (
+			(role === 'link' || role === 'treeitem') &&
+			element.parentElement?.closest('[role="option"],.ant-select-item-option')
+		)
+			return true
 
 		// check whether element has event listeners by window.getEventListeners
 		try {
@@ -1375,6 +1382,23 @@ export default (
 		// Ensure the element has at least one visible child (to avoid marking empty wrappers)
 		const hasVisibleChildren = [...element.children].some(isElementVisible)
 
+		// An option's pointer cursor is usually inherited by its layout spans.
+		// Keep those fragments in the option label, after checking for distinct
+		// roles, event handlers and state above in isElementDistinctInteraction.
+		if (
+			isInKnownContainer &&
+			hasVisibleChildren &&
+			!hasInteractiveAttributes &&
+			!element.hasAttribute('data-action') &&
+			!interactiveWhitelist.includes(element) &&
+			(!hasInteractiveClass || /-select-item-option-content$/.test(element.className)) &&
+			getCachedComputedStyle(element).cursor === 'pointer'
+		) {
+			const option = element.closest('[role="option"],.ant-select-item-option')
+			if (option && option !== element && getCachedComputedStyle(option).cursor === 'pointer')
+				return false
+		}
+
 		// Avoid highlighting elements whose parent is <body> (top-level wrappers)
 		const isParentBody = element.parentElement && element.parentElement.isSameNode(document.body)
 
@@ -1467,6 +1491,7 @@ export default (
 			// Fallback: Check common event attributes if getEventListeners is not available (getEventListenersForNode doesn't work in page.evaluate context)
 			const commonEventAttrs = [
 				'onmousedown',
+				'onpointerdown',
 				'onmouseup',
 				'onkeydown',
 				'onkeyup',
@@ -1476,7 +1501,11 @@ export default (
 				'onfocus',
 				'onblur',
 			]
-			if (commonEventAttrs.some((attr) => element.hasAttribute(attr))) {
+			if (
+				commonEventAttrs.some(
+					(attr) => element.hasAttribute(attr) || typeof element[attr] === 'function'
+				)
+			) {
 				return true
 			}
 		} catch (e) {
@@ -1545,18 +1574,9 @@ export default (
 			// When viewportExpansion is -1, all interactive elements should get a highlight index
 			// regardless of viewport status
 			if (nodeData.isInViewport || viewportExpansion === -1) {
-				nodeData.highlightIndex = highlightIndex++
-
-				if (doHighlightElements) {
-					if (focusHighlightIndex >= 0) {
-						if (focusHighlightIndex === nodeData.highlightIndex) {
-							highlightElement(node, nodeData.highlightIndex, parentIframe)
-						}
-					} else {
-						highlightElement(node, nodeData.highlightIndex, parentIframe)
-					}
-					return true // Successfully highlighted
-				}
+				nodeData.highlightIndex = indexed.length
+				indexed.push({ data: nodeData, parentIframe })
+				return doHighlightElements
 			} else {
 				// console.log(`Skipping highlight for ${nodeData.tagName} (outside viewport)`);
 			}
@@ -1898,12 +1918,44 @@ export default (
 		 */
 		nodeData.extra = extraData.get(node) || null
 
+		// Preorder indices let us check for exactly one indexed descendant in O(1).
+		// Keep its original number. A removed proxy must never point to another action.
+		const index = nodeData.highlightIndex
+		if (
+			index !== undefined &&
+			indexed.length === index + 2 &&
+			!nodeData.extra &&
+			!interactiveWhitelist.includes(node)
+		) {
+			const child = indexed[index + 1].data
+			if (
+				!child.extra &&
+				isPainted(node) &&
+				isPainted(child.ref) &&
+				equivalentChild(node) === child.ref &&
+				((viewportExpansion !== -1 && !parentIframe) || isTopElement(child.ref, true))
+			) {
+				delete nodeData.highlightIndex
+				nodeData.isInteractive = false
+			}
+		}
+
 		const id = `${ID.current++}`
 		DOM_HASH_MAP[id] = nodeData
 		return id
 	}
 
 	const rootId = buildDomTree(document.body)
+
+	// Draw only retained numbers, in the same order as the snapshot.
+	if (doHighlightElements) {
+		for (const { data, parentIframe } of indexed) {
+			const index = data.highlightIndex
+			if (index === undefined || (focusHighlightIndex >= 0 && focusHighlightIndex !== index))
+				continue
+			highlightElement(data.ref, index, parentIframe)
+		}
+	}
 
 	// Clear the cache before starting
 	DOM_CACHE.clearCache()

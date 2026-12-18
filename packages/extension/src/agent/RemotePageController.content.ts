@@ -138,7 +138,11 @@ export function initPageController() {
 					: pc.hoverElement(payload?.[0])
 				break
 			case 'input_text':
-				result = pc.inputText(payload?.[0], payload?.[1], fastClicks)
+				result = token
+					? nativeMouse.run(token, current, (recovery) =>
+							pc.inputText(payload?.[0], payload?.[1], fastClicks, recovery)
+						)
+					: pc.inputText(payload?.[0], payload?.[1], fastClicks)
 				break
 			case 'get_last_update_time':
 			case 'clean_up_highlights':

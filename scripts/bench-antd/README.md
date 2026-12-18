@@ -1,10 +1,37 @@
 # Ant Design click compatibility
 
-[Current results](native-results.csv) · [Original baseline](results.csv) · [Targeting checks for disabled and replaced dropdown rows](../bench-dropdown/README.md)
+[Target resolution](resolution-results.csv) · [Ant Design results](native-results.csv) · [Original baseline](results.csv) · [Targeting checks for disabled and replaced dropdown rows](../bench-dropdown/README.md)
 
 This benchmark runs the built Chrome extension content script against real Ant Design components in headless Chromium. It tests the execution layer given a known target. A group of components can share one scenario, and different targets in the same widget count as separate scenarios. Compare individual rows before interpreting a percentage as a property of a component.
 
-## Guarded native mouse results
+## Multi-part labels, nested controls and text entry
+
+The tested content script has SHA-256 `f4a4e3ef574466914829cc1d538d953fdce562d9fd9c2c6fbb3ad08354bbb036`. The [targeting fixture](resolution.mjs) is independent of any component library. It checks 28 scenarios in normal and fast mode with the task mask on and off. All [112 checks](resolution-results.csv) passed in Chromium 155.0.8059.79. The fixture runs the built worker, side panel and isolated content script with simulated extension APIs and real browser mouse events. No model or live account was used.
+
+| Expected outcome | Trials | Required observation                                                                                    |
+| ---------------- | ------ | ------------------------------------------------------------------------------------------------------- |
+| local            | 16     | One action on the original option or equivalent child without attaching a debugger                      |
+| native           | 40     | Three failed local attempts, a trusted move and one press and release, then exactly one expected effect |
+| stopped          | 16     | The original target was replaced or still unreachable after a native move. No press                     |
+| aborted          | 8      | An input disappeared or became covered after focus. No text written or second press                     |
+| reject           | 12     | Conflicting actions returned live child indexes without pressing                                        |
+| blocked          | 20     | No native fallback or activation on an ineligible or unsafe target                                      |
+
+All 64 native requests followed exactly three local failures within one action. The 56 successful activation and text entry trials each produced one effect. The other 56 verified the absence of a selection, button action or text change. An aborted focus may have delivered a press, so its result is marked uncertain. A missing or ambiguous target does not authorize a native press. See the [scope and permission details](../../packages/extension/PRIVACY.md#native-mouse-fallback).
+
+With the unpacked build from the reproduction instructions below, run these checks from the repository root. The report excludes page text, event payloads and field values.
+
+```sh
+RESOLUTION=1 MASK=0 node scripts/bench-antd/native.mjs > "$BENCH/mask-off.jsonl"
+RESOLUTION=1 MASK=1 node scripts/bench-antd/native.mjs > "$BENCH/mask-on.jsonl"
+node scripts/bench-antd/resolution-report.mjs "$BENCH/mask-off.jsonl" "$BENCH/mask-on.jsonl" > "$BENCH/resolution.csv"
+```
+
+### Ant Design regression on this build
+
+The three versions below produced the same [325 rows](native-results.csv) as the previous release. All 975 trials were rerun and the generated CSV matched byte for byte. Ordinary and fast clicks each completed 305 of 313 positive paths. All 12 protected paths stayed inert in each mode. The same eight paths per mode still need the alternatives below. All alternatives passed, including the nine separate hover-first trials. Turning off native input prevented all 18 native-dependent paths from completing. The 68 native input and overlay checks and 66 dropdown checks also passed.
+
+## Previous guarded native mouse results
 
 [Extension source](https://github.com/kejun/page-agent/commit/e836a3c8af2b4c277ef116c7cb6c4bca85c0e786) · [Per-path results](native-results.csv) · [Permission and settings](../../packages/extension/PRIVACY.md#native-mouse-fallback)
 
@@ -77,7 +104,7 @@ for version in 4.24.16 5.27.6 6.7.4; do
   export ANTD_DEPS="$BENCH/$version/node_modules" NODE_PATH="$BENCH/$version/node_modules"
   NATIVE_BRIDGE=cdp TRACE=1 node scripts/bench-antd/matrix.mjs > "$BENCH/$version.jsonl" || echo "Review $version"
 done
-node scripts/bench-antd/report.mjs "$BENCH"/*.jsonl > "$BENCH/results.csv"
+node scripts/bench-antd/report.mjs "$BENCH"/[456].*.jsonl > "$BENCH/results.csv"
 ```
 
 For the original DOM-only protocol, omit `NATIVE_BRIDGE=cdp`. For the current protocol that flag enables a test-only adapter. The isolated content script must request recovery itself. The adapter checks the token and revalidates the point before it sends Chromium mouse input. The report adds one column per extension mode showing the native step number and action. An empty cell means no native input. The report rejects mixed protocols, a native request on a protected trial, a failure count other than three and unexpected mouse event sequences.

@@ -164,6 +164,37 @@ describe('local action loop detection', () => {
 		expect((await pc.clickElement(3)).success).toBe(false)
 		expect(count()).toBe(1)
 	})
+	it.each([undefined, { success: false, message: 'Unknown native outcome', uncertain: true }])(
+		'blocks another press on an input after a missing or uncertain acknowledgement %#',
+		async (reply) => {
+			const { pc, page, send, count } = fixture()
+			page.content = '[8]<input placeholder=Name />\n12:00'
+			await pc.getBrowserState()
+			send.mockResolvedValueOnce(reply as never)
+			expect(await pc.inputText(8, 'first')).toMatchObject({ success: false, uncertain: true })
+			page.content = '12:01\n*[3]<input placeholder=Name />'
+			await pc.getBrowserState()
+			expect((await pc.inputText(3, 'first')).success).toBe(false)
+			expect((await pc.clickElement(3)).success).toBe(false)
+			expect(count()).toBe(1)
+			pc.resetTask()
+			await pc.getBrowserState()
+			expect((await pc.inputText(3, 'edited')).success).toBe(true)
+			expect(count()).toBe(2)
+		}
+	)
+	it('allows edits after a confirmed input and after a definite pre-press refusal', async () => {
+		const { pc, page, send, count } = fixture()
+		page.content = '[8]<input placeholder=Name />'
+		await pc.getBrowserState()
+		send.mockResolvedValueOnce({ success: false, message: 'No press was sent.' })
+		expect((await pc.inputText(8, 'first')).success).toBe(false)
+		await pc.getBrowserState()
+		expect((await pc.inputText(8, 'second')).success).toBe(true)
+		await pc.getBrowserState()
+		expect((await pc.inputText(8, 'edited')).success).toBe(true)
+		expect(count()).toBe(3)
+	})
 	it('allows a control that is no longer busy', async () => {
 		const { pc, page, send, count } = fixture()
 		page.content = '[8]<button aria-busy=true>Save />'

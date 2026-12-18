@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
+import { nativeMouseStatus } from '../lib/nativeMouseMessages'
 import { NativeMouseBridge } from './nativeMouse.content'
 
 function setup() {
@@ -34,7 +35,12 @@ describe('isolated native handshake', () => {
 			}
 			return { ok: true }
 		})
-		expect(await run()).toMatchObject({ success: true, nativeMouse: true, failures: 3 })
+		expect(await run()).toMatchObject({
+			success: true,
+			nativeMouse: true,
+			failures: 3,
+			message: 'Clicked ' + nativeMouseStatus.used,
+		})
 		expect(check).toHaveBeenCalledTimes(2)
 		expect(await bridge.verify('abc', 'press')).toEqual({ ok: false })
 	})
@@ -51,7 +57,7 @@ describe('isolated native handshake', () => {
 			nativeMouse: false,
 			failures: 3,
 			uncertain: false,
-			message: expect.stringContaining('fallback is off'),
+			message: '❌ ' + nativeMouseStatus.disabled,
 		})
 	})
 	it('invalidates the point on a new observation while the pointer moves', async () => {
@@ -62,7 +68,11 @@ describe('isolated native handshake', () => {
 			expect(await next).toEqual({ ok: false })
 			return { ok: false }
 		})
-		expect(await run()).toMatchObject({ success: false, uncertain: false })
+		expect(await run()).toMatchObject({
+			success: false,
+			uncertain: false,
+			message: '❌ ' + nativeMouseStatus.stopped,
+		})
 		expect(check).toHaveBeenCalledOnce()
 	})
 	it.each([undefined, { ok: true }, { ok: false, uncertain: true }])(
@@ -70,7 +80,11 @@ describe('isolated native handshake', () => {
 		async (reply) => {
 			const { run, send } = setup()
 			send.mockResolvedValue(reply)
-			expect(await run()).toMatchObject({ success: false, uncertain: true })
+			expect(await run()).toMatchObject({
+				success: false,
+				uncertain: true,
+				message: '❌ ' + nativeMouseStatus.uncertain,
+			})
 			expect(send).toHaveBeenCalledOnce()
 		}
 	)

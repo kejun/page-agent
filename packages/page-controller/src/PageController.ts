@@ -18,7 +18,14 @@ import {
 import * as dom from './dom'
 import type { FlatDomTree, InteractiveElementDomNode } from './dom/dom_tree/type'
 import { getPageInfo } from './dom/getPageInfo'
-import { type RowSnapshot, checkRow, selectorInput, snapshotRow } from './dropdown'
+import {
+	type RowSnapshot,
+	TargetConflict,
+	checkRow,
+	equivalentChild,
+	selectorInput,
+	snapshotRow,
+} from './dropdown'
 import { patchReact } from './patches/react'
 import type { MouseRecovery } from './pointerRecovery'
 import { isAnchorElement } from './utils'
@@ -73,6 +80,7 @@ export class PageController extends EventTarget {
 	 * Corresponds to DOMState.selector_map in browser-use
 	 */
 	private selectorMap = new Map<number, InteractiveElementDomNode>()
+	private aliases = new Map<number, HTMLElement>()
 	private dropdownRows = new Map<number, RowSnapshot>()
 
 	/** Index -> element text description mapping */
@@ -216,9 +224,12 @@ export class PageController extends EventTarget {
 		this.selectorMap.clear()
 		this.selectorMap = dom.getSelectorMap(this.flatTree)
 		this.dropdownRows.clear()
+		this.aliases.clear()
 		for (const [index, node] of this.selectorMap) {
 			const snapshot = snapshotRow(node.ref)
 			if (snapshot) this.dropdownRows.set(index, snapshot)
+			const alias = equivalentChild(node.ref)
+			if (alias) this.aliases.set(index, alias)
 		}
 
 		this.elementTextMap.clear()
@@ -257,6 +268,36 @@ export class PageController extends EventTarget {
 		}
 	}
 
+	private checkObservedTarget(index: number, element: HTMLElement) {
+		const observed = this.dropdownRows.get(index)
+		if (observed) checkRow(element, observed)
+		if (equivalentChild(element) !== this.aliases.get(index))
+			throw Error('Click target changed during observation.')
+	}
+
+	// Only suggest live descendants from this snapshot. A replacement, a
+	// sibling or a guessed index must never be presented as a correction.
+	private conflictHint(error: unknown, index: number) {
+		if (!(error instanceof TargetConflict)) return ''
+		const owner = this.selectorMap.get(index)?.ref
+		if (!owner?.isConnected) return ''
+		const indexes: string[] = []
+		for (const [id, { ref }] of this.selectorMap) {
+			if (
+				ref === owner ||
+				!owner.contains(ref) ||
+				ref.closest(
+					':disabled,[disabled],[inert],[aria-disabled="true"],[hidden],[aria-hidden="true"],[aria-busy="true"]'
+				)
+			)
+				continue
+			if (!ref.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })) continue
+			indexes.push('[' + id + ']')
+			if (indexes.length === 5) break
+		}
+		return indexes.length ? ' Available indexes: ' + indexes.join(', ') + '.' : ''
+	}
+
 	/**
 	 * Click element by index
 	 */
@@ -269,8 +310,7 @@ export class PageController extends EventTarget {
 			this.assertIndexed()
 			const element = getElementByIndex(this.selectorMap, index)
 			const elemText = this.elementTextMap.get(index)
-			const observed = this.dropdownRows.get(index)
-			if (observed) checkRow(element, observed)
+			this.checkObservedTarget(index, element)
 			const input = selectorInput(element)
 			const indexedInput =
 				input && Array.from(this.selectorMap.values()).some((node) => node.ref === input)
@@ -291,7 +331,7 @@ export class PageController extends EventTarget {
 		} catch (error) {
 			return {
 				success: false,
-				message: `❌ Failed to click element: ${error}`,
+				message: `❌ Failed to click element: ${error}${this.conflictHint(error, index)}`,
 			}
 		}
 	}
@@ -301,8 +341,7 @@ export class PageController extends EventTarget {
 		try {
 			this.assertIndexed()
 			const element = getElementByIndex(this.selectorMap, index)
-			const observed = this.dropdownRows.get(index)
-			if (observed) checkRow(element, observed)
+			this.checkObservedTarget(index, element)
 			await hoverElement(element, recovery, (x, y) => this.mask?.holdHover(x, y))
 			return {
 				success: true,
@@ -311,7 +350,7 @@ export class PageController extends EventTarget {
 		} catch (error) {
 			return {
 				success: false,
-				message: `❌ Failed to hover element: ${error}`,
+				message: `❌ Failed to hover element: ${error}${this.conflictHint(error, index)}`,
 			}
 		}
 	}
@@ -322,13 +361,15 @@ export class PageController extends EventTarget {
 	async inputText(
 		index: number,
 		text: string,
-		fastClicks = this.config.fastClicks
+		fastClicks = this.config.fastClicks,
+		recovery?: MouseRecovery
 	): Promise<ActionResult> {
 		try {
 			this.assertIndexed()
 			const element = getElementByIndex(this.selectorMap, index)
 			const elemText = this.elementTextMap.get(index)
-			await inputTextElement(element, text, fastClicks)
+			this.checkObservedTarget(index, element)
+			await inputTextElement(element, text, fastClicks, recovery)
 
 			return {
 				success: true,
@@ -476,6 +517,7 @@ export class PageController extends EventTarget {
 		dom.cleanUpHighlights()
 		this.flatTree = null
 		this.dropdownRows.clear()
+		this.aliases.clear()
 		this.selectorMap.clear()
 		this.elementTextMap.clear()
 		this.simplifiedHTML = '<EMPTY>'

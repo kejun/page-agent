@@ -23,6 +23,11 @@ interface Attempt {
 	argument?: string | boolean
 }
 
+// input_text can also press the indexed field to focus it.
+function canPress(action: string) {
+	return action === 'click_element' || action === 'input_text'
+}
+
 // Compare positions only within identical observations. A new index or a
 // disappearing "*" does not mean progress. Keep visible values, order, ARIA
 // attributes and scroll offsets, so actual changes allow the next action.
@@ -115,7 +120,7 @@ export class ActionGuard {
 		)
 		if (
 			(last && last.argument === argument) ||
-			(action === 'click_element' && this.uncertain.has(this.scope + this.controls[position]))
+			(canPress(action) && this.uncertain.has(this.scope + this.controls[position]))
 		) {
 			this.blocked++
 			return repeatWarning
@@ -134,7 +139,7 @@ export class ActionGuard {
 		this.attempts.push(last)
 		// Only keep the last few local DOM attempts, never a persistent trace.
 		if (this.attempts.length > 6) this.attempts.shift()
-		if (last.action === 'click_element' && !message) {
+		if (canPress(last.action) && !message) {
 			this.uncertain.add(this.scope + this.controls[last.position])
 		}
 		// Document scrollX is not in every snapshot. Accept actual movement

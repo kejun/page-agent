@@ -24,6 +24,14 @@ const separateAction = [
 	'[role="checkbox"]',
 	'[role="radio"]',
 	'[role="textbox"]',
+	'[role="tab"]',
+	'[role="treeitem"]',
+	'[role="slider"]',
+	'[role="spinbutton"]',
+	'[role="combobox"]',
+	'[role="searchbox"]',
+	'[role="scrollbar"]',
+	'[role="gridcell"][tabindex]',
 	'[tabindex]:not([tabindex="-1"])',
 	'[data-page-agent-not-interactive]',
 	'[aria-disabled="true"]',
@@ -199,11 +207,115 @@ function sharesButton(element: HTMLElement, action: Element): boolean {
 	)
 }
 
+export class TargetConflict extends Error {}
+
+const normalized = (value: string | null) => value?.trim().replace(/\s+/g, ' ') || ''
+
+/** Match the action, not just the number of descendants. Require a real
+ * text label for button aliases. A form submitter, link, menu or distinct
+ * command always has its own meaning, even if its title matches. */
+export function equivalentChild(owner: HTMLElement): HTMLElement | undefined {
+	if (
+		!owner.childElementCount ||
+		!owner.matches(
+			'label, :is(div,span):is([role="button"],[role="textbox"],[role="searchbox"],[role="combobox"])'
+		) ||
+		owner.onclick ||
+		owner.onpointerdown ||
+		owner.onmousedown
+	)
+		return
+	const candidates = owner.querySelectorAll<HTMLElement>(separateAction)
+	if (candidates.length !== 1) return
+	const child = candidates[0]
+	if (child.matches('[data-page-agent-not-interactive]')) return
+	for (const attribute of [
+		'data-key',
+		'data-value',
+		'aria-controls',
+		'aria-owns',
+		'aria-labelledby',
+	]) {
+		if (
+			owner.hasAttribute(attribute) &&
+			child.hasAttribute(attribute) &&
+			owner.getAttribute(attribute) !== child.getAttribute(attribute)
+		)
+			return
+	}
+	if (
+		child.closest(unavailable + ',[aria-busy="true"],[contenteditable],.ant-btn-loading') ||
+		// React roots suppress only their own index, not the entire app.
+		owner.matches('[data-page-agent-not-interactive]') ||
+		child.matches(
+			'[href],[formaction],[formmethod],[formtarget],[popovertarget],[aria-haspopup]:not([role="combobox"])'
+		) ||
+		owner.matches(
+			'[href],[onclick],[onmousedown],[onpointerdown],[aria-pressed],[aria-expanded]:not([role="combobox"])'
+		)
+	)
+		return
+	const name = normalized(owner.getAttribute('aria-label'))
+	const childName = normalized(child.getAttribute('aria-label'))
+	const text = normalized(child.textContent)
+	if (
+		owner.matches('div[role="button"],span[role="button"]') &&
+		child.matches('button:not([role]),button[role="button"]') &&
+		(child.getAttribute('type') === 'button' ||
+			(!child.hasAttribute('type') && !(child as HTMLButtonElement).form)) &&
+		!child.matches('[aria-pressed],[aria-expanded]') &&
+		name &&
+		name === text &&
+		(!childName || name === childName) &&
+		normalized(owner.textContent) === name
+	)
+		return child
+	if (
+		!child.matches(
+			'input:not([type]),input[type=text],input[type=search],input[type=email],input[type=tel],input[type=url],textarea'
+		)
+	)
+		return
+	if (owner.matches('label') && (owner as HTMLLabelElement).control === child) return child
+	if (
+		!name ||
+		name !== childName ||
+		(normalized(owner.textContent) && normalized(owner.textContent) !== name)
+	)
+		return
+	const role =
+		child.getAttribute('role') || (child.matches('[type=search]') ? 'searchbox' : 'textbox')
+	if (['combobox', 'textbox', 'searchbox'].includes(role) && role === owner.getAttribute('role'))
+		return child
+}
+
+// An ineligible child may be temporarily skipped by elementFromPoint.
+// A hit on the containing proxy must not be mistaken for an activation.
+export function checkProxy(owner: HTMLElement, alias?: HTMLElement) {
+	if (
+		alias ||
+		!owner.childElementCount ||
+		!owner.matches('div[role="button"], span[role="button"], [role="textbox"]')
+	)
+		return
+	if (
+		owner.querySelector(
+			'button,input,textarea,select,a[href],[role="link"],[role="checkbox"],[role="switch"],[role="tab"]'
+		)
+	)
+		throw new TargetConflict('Target contains a separate control. Choose its own index.')
+}
+
 export function guardNestedAction(element: HTMLElement, hit: Element): void {
 	const action = hit.closest(separateAction)
 	if (action && action !== element && element.contains(action)) {
-		if (ownsCheckable(element, hit) || sharesButton(element, action)) return
-		throw new Error('Target contains a separate control. Choose its own index.')
+		if (
+			ownsCheckable(element, hit) ||
+			sharesButton(element, action) ||
+			equivalentChild(element) === action
+		)
+			return
+		throw new TargetConflict('Target contains a separate control. Choose its own index.')
 	}
 }
 
@@ -226,10 +338,43 @@ export function selectorInput(surface: HTMLElement): HTMLInputElement | undefine
 	return input as HTMLInputElement
 }
 
-interface ClickPoint {
+export interface ClickPoint {
 	x: number
 	y: number
 	label: HTMLElement
+}
+
+function visiblePoint(bounds: DOMRect, label: HTMLElement, rect: DOMRect): ClickPoint | undefined {
+	const box = label.getBoundingClientRect()
+	const view = label.ownerDocument.defaultView!
+	const left = Math.max(0, rect.left, bounds.left, box.left)
+	const top = Math.max(0, rect.top, bounds.top, box.top)
+	const right = Math.min(view.innerWidth, rect.right, bounds.right, box.right)
+	const bottom = Math.min(view.innerHeight, rect.bottom, bounds.bottom, box.bottom)
+	if (left >= right || top >= bottom) return
+	return { x: (left + right) / 2, y: (top + bottom) / 2, label }
+}
+
+export function childPoint(bounds: DOMRect, child: HTMLElement): ClickPoint {
+	const point = visiblePoint(bounds, child, child.getBoundingClientRect())
+	if (!point) throw new Error('Click target is not ready. Observe again.')
+	return point
+}
+
+// Multiple text nodes can be one option. Keep the first visible text hit only
+// when all fragments belong to one action. Inline handlers on distinct labels
+// count as separate owners even without ARIA roles.
+function textOwner(element: HTMLElement, label: HTMLElement) {
+	for (let node: HTMLElement | null = label; node && node !== element; node = node.parentElement) {
+		if (
+			node.onclick ||
+			node.onmousedown ||
+			node.onpointerdown ||
+			node.matches('[onclick],[onmousedown],[onpointerdown],[data-action]')
+		)
+			return node
+	}
+	return element
 }
 
 /** A menu row may span the full panel while only its inline label opens a
@@ -238,32 +383,51 @@ export function dropdownPoint(element: HTMLElement, bounds: DOMRect): ClickPoint
 	const doc = element.ownerDocument
 	const walker = doc.createTreeWalker(element, NodeFilter.SHOW_TEXT)
 	let point: ClickPoint | undefined
+	let primary: HTMLElement | undefined
+	let transparent: ClickPoint | undefined
+	let clipped = false
 	for (let text = walker.nextNode(); text; text = walker.nextNode()) {
 		if (!text.textContent?.trim()) continue
 		const label = text.parentElement
 		if (!label || label.closest('svg, [hidden], [aria-hidden="true"], script, style, template'))
 			continue
-		if (!label.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })) continue
-		guardNestedAction(element, label)
+		if (!label.checkVisibility({ checkVisibilityCSS: true })) continue
+		const painted = label.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })
+		if (painted) guardNestedAction(element, label)
+		// Losing opacity during animation must not merge independent commands.
+		const owner = textOwner(element, label)
+		if (primary && primary !== owner)
+			throw new TargetConflict('Multiple labels in this item. Choose a specific control.')
+		primary ??= owner
 		const range = doc.createRange()
 		range.selectNodeContents(text)
-		const rects = Array.from(range.getClientRects())
-		const rect = rects.find((r) => r.width > 0 && r.height > 0)
-		if (!rect) continue
-		// Distinct labels can name different actions. Never choose one arbitrarily.
-		if (point && point.label !== label)
-			throw new Error('Multiple labels in this item. Choose a specific control.')
-		// A Range includes overflow hidden by text-overflow: ellipsis.
-		const box = label.getBoundingClientRect()
-		const view = doc.defaultView!
-		const left = Math.max(0, rect.left, bounds.left, box.left)
-		const top = Math.max(0, rect.top, bounds.top, box.top)
-		const right = Math.min(view.innerWidth, rect.right, bounds.right, box.right)
-		const bottom = Math.min(view.innerHeight, rect.bottom, bounds.bottom, box.bottom)
-		if (left >= right || top >= bottom) throw new Error('Dropdown label is outside its item.')
-		const x = (left + right) / 2
-		const y = (top + bottom) / 2
-		point = { x, y, label }
+		for (const rect of Array.from(range.getClientRects())) {
+			if (rect.width <= 0 || rect.height <= 0) continue
+			const candidate = visiblePoint(bounds, label, rect)
+			if (!candidate) {
+				if (painted) clipped = true
+				continue
+			}
+			if (!painted) {
+				transparent ??= candidate
+				break
+			}
+			if (point && point.label !== label) {
+				if (element.querySelector(separateAction))
+					throw new TargetConflict('Multiple labels in this item. Choose a specific control.')
+			}
+			point ??= candidate
+			break
+		}
 	}
-	return point
+	if (point) return point
+	if (clipped) throw new Error('Dropdown label is outside its item.')
+	// Only an entirely transparent row can use a transparent label as a hover
+	// anchor. Never choose hidden text over a visible, actionable sibling.
+	if (transparent && !element.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })) {
+		guardNestedAction(element, transparent.label)
+		if (element.querySelector(separateAction))
+			throw new TargetConflict('Multiple labels in this item. Choose a specific control.')
+		return transparent
+	}
 }

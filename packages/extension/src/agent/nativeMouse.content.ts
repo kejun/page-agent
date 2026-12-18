@@ -1,5 +1,7 @@
 import type { MouseRecovery } from '@page-agent/page-controller'
 
+import { nativeMouseStatus } from '../lib/nativeMouseMessages'
+
 type Check = Parameters<MouseRecovery['activate']>[1]
 interface Response {
 	ok: boolean
@@ -53,6 +55,7 @@ export class NativeMouseBridge {
 		let attempted = false
 		let uncertain = false
 		let disabled = false
+		let delivered = false
 		const recovery: MouseRecovery = {
 			isCurrent: current,
 			activate: async (failures, check) => {
@@ -77,6 +80,7 @@ export class NativeMouseBridge {
 						disabled = !uncertain && reply?.disabled === true
 						throw Error('Native mouse unavailable. Observe the page again.')
 					}
+					delivered = true
 					uncertain = false
 				} finally {
 					this.pending = undefined
@@ -85,13 +89,16 @@ export class NativeMouseBridge {
 		}
 		const result = await action(recovery)
 		if (!attempted) return result
+		// A focus click can succeed before the input disappears or is covered.
+		// Never replay that press to recover the missing text write.
+		if (delivered && !result.success) uncertain = true
 		if (!result.success && disabled)
 			return {
 				...result,
 				nativeMouse: false,
 				failures: 3,
 				uncertain: false,
-				message: '❌ Native mouse fallback is off. No press was sent.',
+				message: '❌ ' + nativeMouseStatus.disabled,
 			}
 		if (!result.success)
 			return {
@@ -99,15 +106,13 @@ export class NativeMouseBridge {
 				nativeMouse: true,
 				failures: 3,
 				uncertain,
-				message: uncertain
-					? '❌ Native mouse outcome unknown. Verify the page before any further action.'
-					: '❌ Native mouse stopped after 3 failed reveals. Check the active tab, target and debugger availability.',
+				message: '❌ ' + (uncertain ? nativeMouseStatus.uncertain : nativeMouseStatus.stopped),
 			}
 		return {
 			...result,
 			nativeMouse: true,
 			failures: 3,
-			message: result.message + ' Native mouse used after 3 failed reveals. Verify the result.',
+			message: result.message + ' ' + nativeMouseStatus.used,
 		}
 	}
 }

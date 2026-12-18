@@ -5,7 +5,7 @@ interface Grant {
 	tabId: number
 	windowId: number
 	url: string
-	action: 'click_element' | 'hover_element'
+	action: 'click_element' | 'hover_element' | 'input_text'
 	snapshotId: string
 	used: boolean
 }
@@ -29,7 +29,7 @@ export function grantNativeMouse(message: PageControl, sender: chrome.runtime.Me
 	const { targetTabId, action, snapshotId, expectedUrl, expectedWindowId, payload } = message
 	if (
 		message.type !== 'PAGE_CONTROL' ||
-		(action !== 'click_element' && action !== 'hover_element') ||
+		(action !== 'click_element' && action !== 'hover_element' && action !== 'input_text') ||
 		!sender.id ||
 		!sender.url ||
 		sender.id !== chrome.runtime.id ||
@@ -39,7 +39,9 @@ export function grantNativeMouse(message: PageControl, sender: chrome.runtime.Me
 		'nativeToken' in message ||
 		'token' in message ||
 		!Array.isArray(payload) ||
-		payload.length !== 1 ||
+		(action === 'input_text'
+			? payload.length !== 2 || typeof payload[1] !== 'string'
+			: payload.length !== 1) ||
 		!Number.isSafeInteger(payload[0]) ||
 		payload[0] < 0 ||
 		!Number.isSafeInteger(targetTabId) ||
@@ -160,7 +162,9 @@ async function perform(token: string, grant: Grant, documentId: string): Promise
 			const press = await checkPoint(tabId, documentId, token, 'press')
 			checkGrant()
 			if (press.x !== move.x || press.y !== move.y) throw new Error(changed)
-			if (action === 'click_element') {
+			// For input_text only the initial focus click is native. Text never
+			// enters the grant or debugger protocol.
+			if (action === 'click_element' || action === 'input_text') {
 				const click = { ...press, button: 'left', clickCount: 1 }
 				pressed = true
 				try {

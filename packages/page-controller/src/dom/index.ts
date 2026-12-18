@@ -503,6 +503,14 @@ export const getAllTextTillNextClickableElement = (node: TreeNode, maxDepth = -1
 	}
 
 	collectText(node, 0)
+	// A multi-part option is still one choice. Keep its full visible label on
+	// the indexed line so text lookups do not lose secondary text after a newline.
+	if (
+		node.attributes?.role === 'option' ||
+		/(?:^|\s)[\w-]+-select-item-option(?:\s|$)/.test(node.attributes?.class ?? '')
+	) {
+		return textParts.join(' ').replace(/\s+/g, ' ').trim()
+	}
 	return textParts.join('\n').trim()
 }
 

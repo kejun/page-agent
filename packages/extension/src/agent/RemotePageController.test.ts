@@ -50,19 +50,26 @@ function update(values: Record<string, unknown>) {
 // Simulate Chrome's two message hops. Each tab owns one content script.
 function connectTabs(...ids: number[]) {
 	const listeners = new Map<number, Listener>()
+	const extensionId = 'a'.repeat(32)
+	const getURL = (path: string) => 'chrome-extension://' + extensionId + '/' + path
 	let current = 0
 	const sendMessage = vi.fn(
-		(id: number, msg: Message) => new Promise((resolve) => listeners.get(id)!(msg, {}, resolve))
+		(id: number, msg: Message) =>
+			new Promise((resolve) => listeners.get(id)!(msg, { id: extensionId }, resolve))
 	)
 	vi.stubGlobal('chrome', {
 		tabs: { sendMessage },
 		storage: { local: { get: storageGet }, onChanged: { addListener: onChange } },
 		runtime: {
+			id: extensionId,
+			getURL,
 			sendMessage: (msg: Message) =>
 				new Promise((resolve) =>
 					handlePageControlMessage(
 						msg,
-						{ tab: { id: current } } as chrome.runtime.MessageSender,
+						msg.action === 'get_my_tab_id'
+							? ({ tab: { id: current } } as chrome.runtime.MessageSender)
+							: { id: extensionId, url: getURL('sidepanel.html') },
 						resolve
 					)
 				),
@@ -132,6 +139,42 @@ describe('Remote page controller', () => {
 		expect(hover).toHaveBeenCalledWith(0)
 		expect(click).not.toHaveBeenCalled()
 	})
+
+	it.each([true, false])(
+		'passes an optional focus recovery only for a bound input (fast=%s)',
+		async (fast) => {
+			const send = connectTabs(8)
+			const tabs = makeTabs(8, location.href)
+			vi.spyOn(tabs, 'getTrackedTab').mockReturnValue({
+				id: 8,
+				windowId: 5,
+				url: location.href,
+				title: 'Test',
+			})
+			const pc = new RemotePageController(tabs, fast)
+			await pc.getBrowserState()
+			expect((await pc.inputText(0, 'value')).success).toBe(true)
+			expect(send).toHaveBeenLastCalledWith(
+				8,
+				expect.objectContaining({
+					action: 'input_text',
+					payload: [0, 'value'],
+					snapshotId: expect.any(String),
+					nativeToken: expect.any(String),
+				}),
+				{ frameId: 0 }
+			)
+			expect(input).toHaveBeenCalledExactlyOnceWith(
+				0,
+				'value',
+				fast,
+				expect.objectContaining({ activate: expect.any(Function) })
+			)
+			await pc.inputText(0, 'other', true)
+			expect(input).toHaveBeenLastCalledWith(0, 'other', fast)
+			expect(click).not.toHaveBeenCalled()
+		}
+	)
 
 	it('only offers local review after clicking a copy control, invalidating on the next action', async () => {
 		connectTabs(1)

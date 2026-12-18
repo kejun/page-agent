@@ -11,6 +11,7 @@ import { installMocks } from '../bench-extension/mock.mjs'
 import { cases as display } from './display.mjs'
 import { cases as forms } from './forms.mjs'
 import { cases as pickers } from './pickers.mjs'
+import { checkResolution, mountResolution, resolutionCases } from './resolution.mjs'
 import { cases as reveal } from './reveal.mjs'
 
 const { chromium } = createRequire(import.meta.url)('playwright')
@@ -26,6 +27,8 @@ const content = manifest.content_scripts[0].js
 assert.ok([undefined, '0', '1'].includes(process.env.MASK), 'MASK must be 0 or 1')
 const mask = process.env.MASK === '1'
 const interrupt = process.env.MASK_INTERRUPT === '1'
+const resolution = process.env.RESOLUTION === '1'
+assert.ok(!resolution || !interrupt, 'Run RESOLUTION and MASK_INTERRUPT separately')
 assert.ok(!interrupt || mask, 'MASK_INTERRUPT=1 requires MASK=1')
 const deps = process.env.ANTD_DEPS
 const version = deps && JSON.parse(readFileSync(resolve(deps, 'antd/package.json'), 'utf8')).version
@@ -156,7 +159,13 @@ async function bridge(ctx, page, log) {
 	cdp.on('Runtime.bindingCalled', async (event) => {
 		if (event.name !== 'requestFromContent' || event.executionContextId !== contextId) return
 		const { seq, message } = JSON.parse(event.payload)
-		if (message.type === 'NATIVE_MOUSE') log.requests.push(message.failures)
+		if (message.type === 'NATIVE_MOUSE') {
+			log.requests.push(message.failures)
+			if (resolution) {
+				log.requestKeys = Object.keys(message).sort()
+				log.atRequest = await page.evaluate(() => window.observation.overs)
+			}
+		}
 		const reply = await send(message, {
 			id,
 			tab: current(),
@@ -286,6 +295,7 @@ async function mount(page, kind) {
 	await page.goto(url)
 	await page.bringToFront()
 	await page.mouse.move(5, 5)
+	if (resolution) return page.evaluate(mountResolution, resolutionCases[kind])
 	let selector = '#target'
 	const { suite, key = kind } = cases[kind]
 	if (suite) {
@@ -424,6 +434,11 @@ async function trial(page, api, log, kind, mode) {
 	await mount(page, kind)
 	await api.connect()
 	const state = await api.send('get_browser_state')
+	if (resolution) {
+		await checkResolution(page, api, log, state)
+		if (mask) assert.equal(await page.evaluate(maskActive), true)
+		return
+	}
 	if (cases[kind].twoSteps) return twoSteps(page, api, log, state)
 	const index = Number(
 		state.content?.match(kind === 'image' ? /\[(\d+)\]<div\b/ : /\[(\d+)\]<button\b/)?.[1]
@@ -524,7 +539,7 @@ try {
 			bridge: 'simulated extension APIs, real Chromium mouse input',
 		})
 	)
-	for (const kind of Object.keys(cases)) {
+	for (const kind of Object.keys(resolution ? resolutionCases : cases)) {
 		if (!filter.test(kind)) continue
 		for (const mode of modes) {
 			for (const key of Object.keys(log)) delete log[key]

@@ -242,7 +242,7 @@ export class RemotePageController {
 			targetTabId,
 			payload,
 			snapshotId: this.snapshotId,
-			...((action === 'click_element' || action === 'hover_element') &&
+			...((action === 'click_element' || action === 'hover_element' || action === 'input_text') &&
 				this.snapshotId && {
 					expectedUrl: url,
 					expectedWindowId: this.tabsController.getTrackedTab(targetTabId)?.windowId,
@@ -257,6 +257,7 @@ export class RemotePageController {
 		if (typeof result?.message !== 'string') {
 			return {
 				success: false,
+				uncertain: true,
 				message: `Action outcome unknown (${result?.error ?? 'no response'}). Check the page before retrying.`,
 			}
 		}
@@ -274,6 +275,7 @@ export class RemotePageController {
 
 interface DomActionReturn {
 	success: boolean
+	uncertain?: boolean
 	message: string
 }
 

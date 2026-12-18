@@ -18,6 +18,7 @@ const action = {
 	payload: [3],
 	snapshotId: 'snapshot',
 }
+const input = { action: 'input_text', payload: [3, 'private input'] }
 interface Reply {
 	ok: boolean
 	disabled?: boolean
@@ -121,8 +122,39 @@ describe('one-use native mouse grant', () => {
 		expect((await request()).ok).toBe(false)
 		expect(attach).not.toHaveBeenCalled()
 	})
+	it.each(['private input', ''])('uses only mouse commands to focus an input %#', async (text) => {
+		const { start, sendCommand, check } = fixture()
+		const { request, finish, token } = await start({ action: 'input_text', payload: [3, text] })
+		expect(token).toBeTruthy()
+		expect(await request()).toEqual({ ok: true })
+		expect((await request()).ok).toBe(false)
+		await finish()
+		expect(sendCommand.mock.calls.map(([, , params]) => params.type)).toEqual([
+			'mouseMoved',
+			'mousePressed',
+			'mouseReleased',
+		])
+		for (const [, method] of sendCommand.mock.calls) expect(method).toBe('Input.dispatchMouseEvent')
+		expect(JSON.stringify([check.mock.calls, sendCommand.mock.calls])).not.toContain(
+			'private input'
+		)
+	})
+	it('rejects a valid input payload from a content script', async () => {
+		const { start, attach } = fixture()
+		const { token, request, finish } = await start(input, sender)
+		expect(token).toBeUndefined()
+		expect((await request()).ok).toBe(false)
+		await finish()
+		expect(attach).not.toHaveBeenCalled()
+	})
 	it.each([
 		{ action: 'input_text' },
+		{ action: 'input_text', payload: [3, null] },
+		{ action: 'input_text', payload: [3, { text: 'test' }] },
+		{ action: 'input_text', payload: [3, 'test', true] },
+		{ action: 'input_text', payload: [-1, 'test'] },
+		{ action: 'input_text', payload: ['3', 'test'] },
+		{ action: 'select_option', payload: [3, 'test'] },
 		{ payload: [-1] },
 		{ payload: [1.5] },
 		{ payload: ['2'] },
@@ -196,11 +228,15 @@ describe('one-use native mouse grant', () => {
 		await finish()
 		expect(attach).not.toHaveBeenCalled()
 	})
-	it.each(['disabled', 'unavailable'])(
-		'does not attach with native mouse settings %s',
-		async (mode) => {
+	it.each([
+		{ mode: 'disabled', change: action },
+		{ mode: 'disabled', change: input },
+		{ mode: 'unavailable', change: action },
+	])(
+		'does not attach with native mouse settings $mode for $change.action',
+		async ({ mode, change }) => {
 			const { start, setting, attach, check } = fixture()
-			const { request, finish } = await start()
+			const { request, finish } = await start(change)
 			expect(setting).not.toHaveBeenCalled()
 			if (mode === 'disabled') setting.mockResolvedValue({ nativeMouseEnabled: false })
 			else setting.mockRejectedValue(new Error('Storage unavailable'))
@@ -324,17 +360,21 @@ describe('one-use native mouse grant', () => {
 			expect(detach).toHaveBeenCalledOnce()
 		}
 	)
-	it('releases and detaches exactly once after a lost press acknowledgement', async () => {
-		const { start, sendCommand, detach } = fixture()
-		const { request, finish } = await start()
-		sendCommand.mockResolvedValueOnce(undefined).mockRejectedValueOnce(new Error('lost'))
-		expect(await request()).toMatchObject({ ok: false, uncertain: true })
-		await finish()
-		expect(sendCommand.mock.calls.map(([, , p]) => p.type)).toEqual([
-			'mouseMoved',
-			'mousePressed',
-			'mouseReleased',
-		])
-		expect(detach).toHaveBeenCalledOnce()
-	})
+	it.each([action, input])(
+		'releases and detaches exactly once after a lost press acknowledgement for $action',
+		async (change) => {
+			const { start, sendCommand, detach } = fixture()
+			const { request, finish } = await start(change)
+			sendCommand.mockResolvedValueOnce(undefined).mockRejectedValueOnce(new Error('lost'))
+			expect(await request()).toMatchObject({ ok: false, uncertain: true })
+			expect((await request()).ok).toBe(false)
+			await finish()
+			expect(sendCommand.mock.calls.map(([, , p]) => p.type)).toEqual([
+				'mouseMoved',
+				'mousePressed',
+				'mouseReleased',
+			])
+			expect(detach).toHaveBeenCalledOnce()
+		}
+	)
 })

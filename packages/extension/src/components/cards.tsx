@@ -14,7 +14,7 @@ import { type ReactNode, useEffect, useState } from 'react'
 import type { ReviewedAnswer } from '@/agent/completion'
 import { MessageMarkdown } from '@/components/MessageMarkdown'
 import { useLocale } from '@/lib/locale'
-import { taskMessage } from '@/lib/taskMessage'
+import { nativeMouseUsed, taskMessage } from '@/lib/taskMessage'
 import { cn } from '@/lib/utils'
 
 const actions: Record<string, [string, string]> = {
@@ -151,7 +151,7 @@ function StepCard({ event }: { event: AgentStepEvent }) {
 	const success = answer?.success ?? true
 	const text = answer?.text || action.output || ''
 	const index = event.stepIndex + 1
-	const nativeMouse = action.output?.includes('Native mouse used after 3 failed reveals.')
+	const nativeMouse = nativeMouseUsed(action.output)
 	const details = (
 		<Disclosure
 			label={
@@ -166,7 +166,9 @@ function StepCard({ event }: { event: AgentStepEvent }) {
 					<code dir="ltr" className="block text-muted-foreground">
 						{action.name} {JSON.stringify(action.input)}
 					</code>
-					{action.output && !action.output.startsWith('❌') && <p dir="auto">{action.output}</p>}
+					{action.output && !action.output.startsWith('❌') && (
+						<p dir="auto">{nativeMouse ? taskMessage(action.output, zh) : action.output}</p>
+					)}
 				</>
 			)}
 			{reflection?.evaluation_previous_goal && <p>{reflection.evaluation_previous_goal}</p>}

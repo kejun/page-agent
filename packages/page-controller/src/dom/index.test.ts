@@ -3,11 +3,120 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import domTree from './dom_tree/index.js'
 import type { FlatDomTree } from './dom_tree/type'
 import { hoverTarget } from './hoverReveal'
-import { flatTreeToString } from './index'
+import { cleanUpHighlights, flatTreeToString, getSelectorMap } from './index'
 
 afterEach(() => {
+	cleanUpHighlights()
 	vi.restoreAllMocks()
 	document.body.replaceChildren()
+})
+
+describe('nested action identity', () => {
+	const wrapper = '<div role="button" aria-label="Preview" tabindex="0">'
+	const button = '<button aria-label="Preview">Preview</button>'
+	it('drops only the redundant owner from the snapshot, map and visual overlay', () => {
+		layout(wrapper + button + '</div>')
+		const tree = domTree({
+			doHighlightElements: true,
+			focusHighlightIndex: -1,
+			interactiveBlacklist: [],
+			interactiveWhitelist: [],
+			viewportExpansion: 0,
+		})
+		expect(flatTreeToString(tree)).toBe('[1]<button >Preview />')
+		const map = getSelectorMap(tree)
+		expect([...map.keys()]).toEqual([1])
+		expect(map.get(1)?.ref).toBe(document.querySelector('button'))
+		expect(
+			[...document.querySelectorAll('.playwright-highlight-label')].map((el) => el.textContent)
+		).toEqual(['1'])
+	})
+	it('never assigns a suppressed number to the next control', () => {
+		layout(wrapper + button + '</div><button>Other</button>')
+		vi.spyOn(document, 'elementFromPoint').mockReturnValue(document.querySelector('button'))
+		const tree = domTree({
+			doHighlightElements: true,
+			focusHighlightIndex: 9999,
+			interactiveBlacklist: [],
+			interactiveWhitelist: [],
+			viewportExpansion: -1,
+		})
+		const map = getSelectorMap(tree)
+		expect(map.has(0)).toBe(false)
+		expect(map.get(1)?.ref.textContent).toBe('Preview')
+		expect(map.get(2)?.ref.textContent).toBe('Other')
+	})
+	it('keeps an explicitly whitelisted owner', () => {
+		layout(wrapper + button + '</div>')
+		const tree = domTree({
+			doHighlightElements: true,
+			focusHighlightIndex: 9999,
+			interactiveBlacklist: [],
+			interactiveWhitelist: [document.body.firstElementChild!],
+			viewportExpansion: 0,
+		})
+		expect(getSelectorMap(tree).get(0)?.ref).toBe(document.body.firstElementChild)
+	})
+	it('keeps the available owner when its child cannot receive a pointer', () => {
+		layout(wrapper + button + '</div>')
+		vi.spyOn(document, 'elementFromPoint').mockReturnValue(document.body.firstElementChild)
+		expect(snapshot(-1)).toContain('[0]<div')
+	})
+	it('keeps the editable control and its visible label without duplicating the owner', () => {
+		layout('<label>Search<input type="search"><span aria-hidden="true">secret</span></label>')
+		vi.spyOn(document, 'elementFromPoint').mockReturnValue(document.querySelector('input'))
+		const result = snapshot()
+		expect(result).toContain('Search\n[1]<input')
+		expect(result).not.toMatch(/<label|secret/)
+	})
+	it.each([
+		'<button aria-label="Delete">Delete</button>',
+		'<button disabled aria-label="Preview">Preview</button>',
+		'<button aria-hidden="true" aria-label="Preview">secret</button>',
+		'<button style="opacity:0" aria-label="Preview" value="secret">secret</button>',
+	])('keeps the outer index when its child is different or unavailable: %s', (inner) => {
+		layout(wrapper + inner + '</div>')
+		const result = snapshot()
+		expect(result).toContain('[0]<div')
+		expect(result).not.toContain('secret')
+	})
+	it('preserves each independent action without mixing their labels into the owner', () => {
+		layout(wrapper + button + '<button>Delete</button></div>')
+		const result = snapshot(-1)
+		expect(result).toMatch(
+			/\[0\]<div .*aria-label=Preview[^\n]*\n\t\[1\]<button >Preview \/>\n\t\[2\]<button >Delete/
+		)
+	})
+	it.each(['link', 'treeitem'])('indexes a separate %s in an option', (role) => {
+		layout('<div role="option">Jordan<span role="' + role + '">Details</span></div>')
+		expect(snapshot()).toMatch(/>Jordan \/>\n\t\[1\]<span .*?>Details/)
+	})
+	it('keeps expand and select as independent targets in a composite tree item', () => {
+		layout(
+			'<div role="treeitem" aria-expanded="false"><span style="cursor:pointer">Expand</span><span style="cursor:pointer">North</span></div>'
+		)
+		const result = snapshot(-1)
+		expect(result).toContain('[0]<span >Expand />\n[1]<span >North />')
+	})
+	it('keeps presentational layers inside a pointer option from breaking its label', () => {
+		layout(
+			'<div class="dropdown"><div role="option" style="cursor:pointer"><span><b>Jordan</b><i>Online</i></span></div></div>'
+		)
+		expect(snapshot()).toContain('>Jordan Online />')
+	})
+	it.each([
+		'role="option"',
+		'class="ant-select-item-option" aria-selected="false" style="cursor:pointer"',
+	])('keeps all visible label parts on the option line for %s', (attrs) => {
+		layout(
+			'<div ' +
+				attrs +
+				'><span>Jordan</span><span>jordan@example.test</span><span style="opacity:0">secret</span><span aria-hidden="true">secret</span><button>Edit</button></div>'
+		)
+		const result = snapshot(-1)
+		expect(result).toContain('>Jordan jordan@example.test />\n\t[1]<button >Edit />')
+		expect(result).not.toContain('secret')
+	})
 })
 
 // Supply layout for happy-dom without drawing highlight overlays.

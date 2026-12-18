@@ -5,9 +5,12 @@
 import type { InteractiveElementDomNode } from './dom/dom_tree/type'
 import { hoverTarget } from './dom/hoverReveal'
 import {
+	checkProxy,
 	checkRow,
+	childPoint,
 	clickSurface,
 	dropdownPoint,
+	equivalentChild,
 	guardNestedAction,
 	isVisibleCheckable,
 	selectorInput,
@@ -173,25 +176,6 @@ async function interact(
 	recovery?: MouseRecovery,
 	holdHover?: (x: number, y: number) => void
 ) {
-	const route = window.location.href
-	const row = snapshotRow(indexed)
-	if (row) checkRow(indexed, row)
-	const element = clickSurface(indexed)
-	if (!row) leaveLastClickedElement(element)
-	await scrollIntoViewIfNeeded(element)
-	const frame = element.ownerDocument.defaultView?.frameElement
-	if (frame) await scrollIntoViewIfNeeded(frame)
-
-	const rect = element.getBoundingClientRect()
-	const point = row && dropdownPoint(element, rect)
-	const centerX = point?.x ?? rect.left + rect.width / 2
-	const centerY = point?.y ?? rect.top + rect.height / 2
-	await movePointerToElement(element, centerX, centerY, fast)
-	if (!fast) await waitFor(0.1)
-
-	// Defer leaving a hover-triggered menu until the pointer reaches the next row.
-	if (row) leaveLastClickedElement(element)
-	await enablePassThrough()
 	// A hover handler can activate an already visible control on its own.
 	// Observe until our first press, including delayed JS reveals and native moves.
 	const doc = indexed.ownerDocument
@@ -204,8 +188,43 @@ async function interact(
 	const stopWatching = () => {
 		for (const type of events) doc.removeEventListener(type, mark, true)
 	}
+
+	let passThrough = false
 	try {
-		const { hit, x, y } = initialHit(element, rect, point)
+		const route = window.location.href
+		const row = snapshotRow(indexed)
+		if (row) checkRow(indexed, row)
+		const element = clickSurface(indexed)
+		const child = equivalentChild(element)
+		checkProxy(element, child)
+		if (!row) leaveLastClickedElement(element)
+		await scrollIntoViewIfNeeded(element)
+		const frame = element.ownerDocument.defaultView?.frameElement
+		if (frame) await scrollIntoViewIfNeeded(frame)
+
+		const rect = element.getBoundingClientRect()
+		const point = child ? childPoint(rect, child) : row && dropdownPoint(element, rect)
+		const centerX = point?.x ?? rect.left + rect.width / 2
+		const centerY = point?.y ?? rect.top + rect.height / 2
+		await movePointerToElement(element, centerX, centerY, fast)
+		if (!fast) await waitFor(0.1)
+
+		// Defer leaving a hover-triggered menu until the pointer reaches the next row.
+		if (row) leaveLastClickedElement(element)
+		await enablePassThrough()
+		passThrough = true
+		const { hit: initial, x, y } = initialHit(element, rect, point)
+		let hit = initial
+		// A label or an equivalent, unique child can opt out of hit testing
+		// until its owner is hovered. Only allow the one-way transition from
+		// that ancestor to this exact node. Never press the ancestor instead.
+		const pending =
+			point &&
+			!point.label.contains(initial) &&
+			initial.contains(point.label) &&
+			doc.defaultView?.getComputedStyle(point.label).pointerEvents === 'none'
+				? point.label
+				: null
 		if (x !== centerX || y !== centerY) await movePointerToElement(element, x, y, true)
 		const reveal = recovery && action === 'hover' ? hoverTarget(indexed) : null
 		const validate = () => {
@@ -217,6 +236,17 @@ async function interact(
 			if (row) checkRow(indexed, row)
 			if (element !== indexed && clickSurface(indexed) !== element)
 				throw new Error('Dropdown trigger changed. Observe again.')
+			checkProxy(element, child)
+			if (child && equivalentChild(element) !== child)
+				throw Error('Click target changed during observation.')
+			if (point && (!point.label.isConnected || !element.contains(point.label)))
+				throw Error('Click target changed during observation.')
+			const now = hitAt(element, x, y, true)
+			if (now !== hit) {
+				if (!pending || hit !== initial || !now || !pending.contains(now))
+					throw new Error('Click target changed or is covered. Observe again.')
+				hit = now
+			}
 			if (hit === indexedInput) {
 				if (selectorInput(element) !== hit)
 					throw new Error('Dropdown trigger changed. Observe again.')
@@ -229,10 +259,19 @@ async function interact(
 				)
 			)
 				guardNestedAction(element, hit)
-			if (point && !point.label.contains(hit))
+			if (point && !point.label.contains(hit)) {
+				if (
+					pending &&
+					hit === initial &&
+					hit.contains(pending) &&
+					!pending.closest(':disabled,[aria-disabled="true"],[inert],[hidden]')
+				) {
+					const bounds = pending.getBoundingClientRect()
+					if (x >= bounds.left && x < bounds.right && y >= bounds.top && y < bounds.bottom)
+						return false
+				}
 				throw new Error('Dropdown label moved or is covered. Observe the menu again.')
-			if (hitAt(element, x, y, true) !== hit)
-				throw new Error('Click target changed or is covered. Observe again.')
+			}
 			// A transparent combobox may receive events through its visible selector.
 			const visibleTarget =
 				hit === indexed ? element : hit === indexedInput ? clickSurface(indexedInput) : hit
@@ -257,13 +296,13 @@ async function interact(
 				return
 			}
 		} else dispatchHover(hit, x, y)
-		// Synthetic hover can reveal JS controls but cannot set the browser's CSS :hover state.
-		// Only an initially transparent, hit-tested target may wait for a reveal.
+		// A local-only controller can wait for a JS reveal but cannot set CSS :hover.
 		if (!visible && !recovery) {
 			for (const delay of [0.016, 0.032, 0.064, 0.1]) {
 				if (validate()) break
 				await waitFor(delay)
 			}
+			if (!validate() && pending) throw new Error('Click target is not ready. Observe again.')
 			if (!validate())
 				throw new Error(
 					'Click target is still transparent. Hover it with the real pointer, then observe again.'
@@ -273,10 +312,10 @@ async function interact(
 		await clickPointer()
 		if (!validate()) throw new Error('Click target changed on hover')
 		stopWatching()
-		dispatchClick(element, hit, x, y, validate)
+		dispatchClick(child ?? element, hit, x, y, validate)
 	} finally {
 		stopWatching()
-		await disablePassThrough()
+		if (passThrough) await disablePassThrough()
 	}
 	if (!fast) await waitFor(0.2)
 }
@@ -340,7 +379,8 @@ function dispatchClick(
 export async function inputTextElement(
 	element: HTMLElement,
 	text: string,
-	fastClicks = false
+	fastClicks = false,
+	recovery?: MouseRecovery
 ): Promise<void> {
 	const route = window.location.href
 	const isContentEditable = element.isContentEditable
@@ -348,8 +388,34 @@ export async function inputTextElement(
 		throw new Error('Element is not an input, textarea, or contenteditable')
 	}
 
-	await clickElement(element, fastClicks)
-	if (fastClicks) {
+	// Only use native input to focus a plain, writable text field. Keep
+	// the value outside the native bridge, even if the field changes type.
+	const field = isInputElement(element) || isTextAreaElement(element) ? element : null
+	if (field?.readOnly || field?.matches('[aria-readonly="true"]'))
+		throw new Error('Input is read-only.')
+	const eligible = () =>
+		!!field &&
+		!field.readOnly &&
+		!field.matches(':disabled,[aria-readonly="true"],[aria-disabled="true"]') &&
+		!/(?:password|cc-|one-time-code|webauthn)/i.test(field.autocomplete) &&
+		['text', 'search', 'email', 'url', 'tel', 'textarea'].includes(field.type)
+	const type = field?.type
+	const name = field?.name
+	const fieldId = field?.id
+	const focusRecovery =
+		recovery && eligible()
+			? {
+					activate: recovery.activate.bind(recovery),
+					isCurrent: () =>
+						recovery.isCurrent() &&
+						field?.type === type &&
+						field?.name === name &&
+						field?.id === fieldId &&
+						eligible(),
+				}
+			: undefined
+	await clickElement(element, fastClicks, undefined, focusRecovery)
+	if (fastClicks || focusRecovery) {
 		// Clicking an input can open a dialog or replace the field before the write.
 		await enablePassThrough()
 		try {
@@ -362,6 +428,11 @@ export async function inputTextElement(
 
 	// A focus or click handler can navigate and reuse the same field.
 	if (window.location.href !== route) throw new Error('Page changed before typing. Observe again.')
+	if (
+		focusRecovery &&
+		(!focusRecovery.isCurrent() || !element.isConnected || !element.matches(':focus'))
+	)
+		throw new Error('Input focus changed before typing. Observe again.')
 	if (isContentEditable) {
 		// Contenteditable support (partial)
 		// Not supported:

@@ -5,9 +5,25 @@ import {
 	pageChangedStopped,
 	repeatWarning,
 } from '../agent/actionGuard'
+import { nativeMouseStatus } from './nativeMouseMessages'
+
+const localAttempts = '对同一目标的 3 次本地尝试均未按下鼠标。'
+const targetIssues: Record<string, string> = {
+	'Multiple labels in this item. Choose a specific control.':
+		'此项有多个文本标签，无法唯一确定目标。请选中具体控件。',
+	'Target contains a separate control. Choose its own index.':
+		'目标内还有独立控件，请使用该控件自己的编号。',
+	'Click target is not ready. Observe again.': '目标控件尚未就绪，请重新查看页面。',
+}
 
 // Only translate status strings. Keep page labels and text excerpts verbatim.
 const messages: Record<string, string> = {
+	[nativeMouseStatus.disabled]:
+		localAttempts + '原生鼠标兜底已关闭，可在「设置 → 高级设置」中开启。',
+	[nativeMouseStatus.uncertain]:
+		localAttempts + '原生鼠标操作的结果不确定，请核对页面，不要重复操作。',
+	[nativeMouseStatus.stopped]:
+		localAttempts + '原生鼠标操作已停止，请检查当前标签页、控件及调试权限。',
 	'Native mouse fallback is off. No press was sent.':
 		'原生鼠标兜底已关闭，未按下鼠标。可在「设置 → 高级设置」中开启。',
 	'Native mouse outcome unknown. Verify the page before any further action.':
@@ -127,11 +143,31 @@ const messages: Record<string, string> = {
 
 const actions: Record<string, string> = { Find: '查找', Read: '读取', Open: '打开', Expand: '展开' }
 
+// Older history entries recorded only hover failures. Settlement can append
+// further text about dialogs or copy controls to either version of the notice.
+export function nativeMouseUsed(output?: string): boolean {
+	return (
+		!!output &&
+		(output.includes(nativeMouseStatus.used) ||
+			output.includes('Native mouse used after 3 failed reveals.'))
+	)
+}
+
 export function taskMessage(message: string, zh: boolean): string {
 	if (!zh) return message
 	const invalid = /^Invalid control index \[(\d+)\]\./.exec(message)
 	if (invalid) return `当前页面无法定位控件 [${invalid[1]}]，未执行操作。`
+	if (message.includes(nativeMouseStatus.used))
+		return message.replace(
+			nativeMouseStatus.used,
+			localAttempts + '已使用原生鼠标，请核对页面结果。'
+		)
 	const fail = /^Failed to (?:click|hover) element: Error: (.*)$/.exec(message)?.[1]
+	const reason = fail ?? message
+	const options = / Available indexes: (\[\d+\](?:, \[\d+\])*)\.$/.exec(reason)
+	const cause = options ? reason.slice(0, options.index) : reason
+	if (Object.hasOwn(targetIssues, cause))
+		return targetIssues[cause] + (options ? ` 可用编号为 ${options[1]}。` : '')
 	if (fail) {
 		if (fail.startsWith('Activation observed during hover.'))
 			return '悬停时已检测到按下或点击，未追加点击。请核对页面结果。'

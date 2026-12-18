@@ -499,8 +499,8 @@ export function ConfigPanel({ config, jev, jevError, onSave, onClose, onClear }:
 												'此项读取失败，请重新打开设置。'
 											)
 										: t(
-												'Use Chrome’s debugger for native mouse input only after three consecutive safe attempts fail on the same control.',
-												'同一控件连续 3 次安全模拟失败后，才会按需通过 Chrome 调试器发送原生鼠标事件。'
+												'If 3 local attempts to reveal or locate the same target fail before a press, Chrome’s debugger can send native input. Ambiguous targets and prior presses are never retried.',
+												'按下鼠标前，若本地连续 3 次无法显示或定位同一目标，可通过 Chrome 调试器操作。目标有歧义时不按下，已按下时不重试。'
 											)
 								}
 								checked={nativeMouse.enabled}

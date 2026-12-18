@@ -16,6 +16,9 @@ function identity(node: HTMLElement): string {
 		node.getAttribute('role'),
 		node.getAttribute('aria-label'),
 		node.getAttribute('href'),
+		node.getAttribute('type'),
+		node.getAttribute('name'),
+		node.getAttribute('data-action'),
 		node.getAttribute('data-key'),
 		node.getAttribute('data-value'),
 		node.getAttribute('title'),
@@ -37,7 +40,7 @@ function revealed(control: HTMLElement): boolean {
 }
 
 /**
- * Count only failed attempts to reveal the same unobstructed control. Never
+ * Count failed local resolutions for one target at a stable hit point. Never
  * repeat a press, including a press caused by the page's own hover handlers.
  * A trusted move is followed by a fresh visibility and hit check before press.
  */
@@ -98,7 +101,7 @@ export async function recoverPointer(
 				if (check()) break
 				await waitFor(delay)
 			}
-			if (!check()) throw Error('Native mouse could not reveal the original target.')
+			if (!check()) throw Error('Native mouse could not resolve the original target.')
 		}
 		return { x, y }
 	})
