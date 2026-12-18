@@ -1,6 +1,6 @@
 # One instruction across tabs
 
-Try the extension from the **main chat box**. A recognized request becomes one or more short plans. Each page follows its own steps in order. Pages run concurrently and return verifiable excerpts. No website integration, local daemon, CDP connection or debugger permission is required.
+Open the Page Agent side panel, type a request and press **Enter**. Use **Shift+Enter** for a new line. The same box handles ordinary chat and short page tasks. For supported tasks, Page Agent runs the pages concurrently, follows each page’s steps in order and shows a result for each page. No site integration, local daemon, CDP connection or debugger permission is required.
 
 ## Try it without a model key
 
@@ -11,30 +11,34 @@ npm ci
 PAGE_AGENT_STANDALONE=1 npm run build:ext
 ```
 
-In `chrome://extensions`, enable Developer mode and load the extracted folder containing `manifest.json` or `packages/extension/.output/chrome-mv3`. Reload existing web pages. The standalone build is called **Page Agent · Parallel** and has a separate extension ID. The upstream MCP launcher targets the store ID.
+In `chrome://extensions`, enable Developer mode and load the extracted folder containing `manifest.json` or `packages/extension/.output/chrome-mv3`. Reload existing web pages. The standalone build is called **Page Agent** and has a separate extension ID. The upstream MCP launcher targets the store ID.
 
-Open the side panel on an ordinary unpinned web tab. Paste this single line into chat.
+Open the [Python 3.12 docs](https://docs.python.org/3.12/) and [Python 3.13 docs](https://docs.python.org/3.13/) in two unpinned tabs in the same window. Click **Choose tabs**, select both pages and send `Read "Python"`. Check the highlighted excerpts. Use the arrow beside a result to inspect the page.
+
+You can also supply 2–4 starting URLs in the request. Leave the picker empty and send this from an unpinned web tab or a standard Chrome new tab.
 
 ```text
-打开 https://docs.python.org/3.12/ 和 https://docs.python.org/3.13/，再打开「Tutorial」，然后读取「Using the Python Interpreter」
+Open https://docs.python.org/3.12/ and https://docs.python.org/3.13/, then open "Tutorial", then read "Using the Python Interpreter"
 ```
 
-Expect four background tabs, one homepage and one tutorial per version. Each result card should show the source path and highlight the requested text. Click its arrow to inspect the result tab. The sample depends on the English link and heading remaining present and unique. Two or more explicit URLs can also start from a standard unpinned Chrome new tab.
+Expect four background tabs, one homepage and one tutorial per version. This example depends on the English link and heading remaining available.
 
 ## Give the agent a goal
 
-| Example                                                                                         | Routing                                                                                                                                        |
-| ----------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
-| `Across all tabs open Pricing, expand FAQ, then read Monthly`                                   | Same chain on up to four existing pages. The link, native disclosure and text must exist.                                                      |
-| `在所有标签页帮我查查月费到底是多少`                                                            | Ask the configured planner for a shared plan on the first unfamiliar run. Page text is unavailable to that planner. An inferred path can fail. |
-| `在「Docs」标签页打开「Guide」再读取「Install」；在「Store」标签页打开「Pricing」再读取「Pro」` | Distinct plans assigned to tabs using exact titles or hostnames.                                                                               |
-| `在当前页面展开「FAQ」，再读取「退款」`                                                         | One chain on the current page.                                                                                                                 |
-| `在所有标签页每月收费多少`                                                                      | With opt-in matching, a successful plan for the same pages may answer a paraphrase.                                                            |
+| Request                                                                                         | What happens                                                                                                                           |
+| ----------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
+| `Click More, choose Details and wait for the dialog`                                            | Ordinary chat handles interactions on the current page, including forms and menus.                                                     |
+| `Find "Pricing"`                                                                                | Locate a control on the current page. If the result offers a link, check it and click **Open selected** within 60 seconds to visit it. |
+| `Read "Refunds"`                                                                                | Read around a literal phrase on the current page or on the tabs you picked.                                                            |
+| `Across all tabs open Pricing, expand FAQ, then read Monthly`                                   | Run the same steps on up to four eligible pages in this window.                                                                        |
+| `在「Docs」标签页打开「Guide」再读取「Install」；在「Store」标签页打开「Pricing」再读取「Pro」` | Assign different steps by exact tab title or hostname.                                                                                 |
+| `在所有标签页帮我查查月费到底是多少`                                                            | An unfamiliar goal may need a configured chat provider to infer steps. The planner cannot see page text, so its guesses can fail.      |
 
-- The scope comes from the user's message. Current-window web tabs must be unpinned. **All tabs** excludes unchanged result tabs tracked by this panel. Ambiguous names, duplicate bindings and more than four sources stop the workflow. Use a dedicated window or name the sources.
-- Quote labels to preserve punctuation. A supported chain has 1–6 steps. **Open** follows an existing same-origin link in a fresh background tab. **Find** reveals a control. **Expand** opens a native HTML details element. **Read** is terminal and returns up to 1,200 characters of visible top-level DOM text around a literal phrase. The scan is bounded to 4,096 text nodes and approximately 65,536 UTF-16 code units. It can miss content.
-- Explicit workflows have no action for submitting forms, arbitrary clicks, editing, downloads, cross-origin link discovery, frames or canvas. The engine cannot yet pass an output from one chain as the input of another or synthesize a final comparison. A completed step confirms a browser-level observation. It cannot prove the plan answered the intended question.
-- Some ordinary requests, including single-page summaries, stay in the original agent. **The one-request planner budget is specific to the workflow path.** Ordinary chat uses its own model loop, permissions and history. A failed workflow does not automatically enter that loop. [Manual Parallel and earlier options](parallel-jev.md) remain available.
+**Choose tabs** limits one request to 1–4 unpinned web tabs in the current window. The selection overrides “all tabs” and clears after sending. Clear the picker before naming tabs or supplying starting URLs in the message. If any selected tab closes, changes URL, moves to another window or becomes unavailable, select the pages again. **Run again** and **Edit request** reuse the original manual selection. With no selection, “all tabs” skips unchanged results tracked by this panel. Ambiguous names, duplicate bindings and more than four sources stop the task.
+
+A page task supports 1–6 steps. Quote literal labels to preserve punctuation. **Open** automatically follows an existing same-origin link in a fresh background tab. **Find** reveals a control. **Expand** opens a native HTML details element. **Read** ends the sequence with up to 1,200 characters of visible top-level text. The scan covers at most 4,096 text nodes and about 65,536 UTF-16 code units, so it can miss content.
+
+Use ordinary chat for arbitrary clicks, edits, summaries or form filling. Leave **Choose tabs** empty for these requests. Page tasks cannot work inside frames or canvas, pass results between pages or write a final comparison. A failed page task stops without switching to ordinary chat. **The one-request planning limit applies only to page tasks.** Ordinary chat uses its own model loop, permissions and history.
 
 ## Where the model calls go
 
@@ -45,14 +49,15 @@ Expect four background tabs, one homepage and one tutorial per version. Each res
 5. Unresolved controls can go to [Jev](../packages/extension/src/agent/parallel/jev.ts). Each question has up to 16 short labels and a none option. [Batching](../packages/extension/src/agent/workflow/decisions.ts) groups identical step targets for at most 8 ms of intended buffering or until four pages arrive. Each page gets a separate choice. Different goals or late arrivals can require more requests. A control decision needs probability ≥0.70, lead ≥0.25 and confidence ≥0.50. A rejection stops that chain. Steps already completed on sibling tabs survive.
 6. Only a fully successful run teaches [local traces](../packages/extension/src/agent/workflow/traces.ts). Exact plans and variable prefixes are scoped by the source URL set for that goal. If the last read used the sole quoted literal verbatim and preceding steps agree, a changed literal can reuse the prefix. Reusable hints are keyed by page URL, action and target. The cache skips URLs with queries or fragments. Actual data is read again, with a bounded wait for late text.
 
-**LLM** counts planning attempts and **Jev** counts decision requests including optional task matching. One Jev request may contain several questions. **Reused** counts validated control hints only. A saved plan with fresh exact control matches can show zero reused hints. The route above the counters identifies how the plan was obtained.
+Expand **Run details** to see the steps, how the plan was obtained and the request counts. **LLM** counts planning attempts and **Jev** counts decision requests including optional task matching. One Jev request may contain several questions. **Reused** counts validated control hints only. A saved plan with fresh exact control matches can show zero reused hints.
 
 ## Configuration, data and side effects
 
-- For unfamiliar phrasing, configure a non-demo, OpenAI-compatible chat provider with JSON-object mode in Settings. The workflow planner receives unresolved instruction text plus its contract. It receives no DOM, extracted results or separately bound tab URLs. Sensitive information typed into a goal may still be transmitted.
-- Open **Workflows** under the main chat and enter a TypeSafe key to enable semantic control selection. The key is separate from the manual Parallel view. A miss sends a goal and candidate labels to TypeSafe's [System One API](https://docs.typesafe.ai/api/system-one), model `jev-1.16.0`. Labels can contain private data. Use authorized pages only.
-- **Match saved tasks with Jev** defaults off. Turn it on **before** learning the original planner task. Eligible new and historical goal phrases can then be sent to TypeSafe. Disabling it or changing the key clears these candidates. Clear traces before learning again if a previous exact run is already cached.
-- The workflow key and reusable traces live in the side panel's memory. Plans, variable prefixes and hints each hold up to 64 entries. Lookup expires records 30 minutes after learning or refreshing. **Clear traces** clears reusable entries and the displayed result. **Clear key** removes the workflow key. Up to 256 generated tab IDs and URLs remain in panel memory to distinguish results from inputs. Closing the panel discards the in-memory session. The original chat provider settings and history have their own storage.
+- **Settings → Jev acceleration** is on by default. Matching stays local until you enter a **TypeSafe API key** and click **Save**. If local control matching fails, TypeSafe’s [System One API](https://docs.typesafe.ai/api/system-one) (`jev-1.16.0`) can receive step goals and short labels from several pages. Labels may contain private information. Chrome stores the key on this device in `chrome.storage.local`, separately from chat settings. Turning Jev off retains it. Choose **Remove key**, then **Save**, to delete it.
+- **Match saved tasks with Jev** is off by default. Enable it before learning a new planner task to let TypeSafe compare eligible new and past instructions. Changing the key or disabling matching discards these candidates. Clear remembered steps before learning a previously cached task again.
+- **Settings → Advanced → Remembered steps → Clear now** clears reusable records. Plans, prefixes and control hints each hold up to 64 entries and expire after 30 minutes without a refresh. The current result and up to 256 generated tab IDs and URLs can remain in panel memory until the panel closes. Opened tabs and browser history may persist.
+- For unfamiliar page tasks, configure your own OpenAI-compatible chat provider with JSON-object mode. The planner receives unresolved instructions and planning rules. It gets no page content, excerpts or separately bound tab URLs. Sensitive text in your instruction can still be transmitted.
+- Ordinary chat can send tab information and page content to your chat provider and keeps sessions in **History**. **Settings → Advanced → Let chat read multiple tabs** lets your own provider receive excerpts from 2–4 tracked pages. It defaults off. Page tasks work independently of this option. See the [extension privacy notice](../packages/extension/PRIVACY.md).
 - An explicit instruction authorizes automatic background navigation. Source tabs stay open. Scrolling and disclosure state can change. Links are checked immediately before use, with heuristic filters for risky URLs. A website can perform side effects on a GET, redirect before detection, or execute scripts in response to an expansion. Use trusted sites. Stop prevents further steps and aborts pending model work. It cannot undo an issued browser action or close tabs that were already opened.
 
 ## Evidence and open questions

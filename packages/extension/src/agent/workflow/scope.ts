@@ -1,20 +1,24 @@
 import { MAX_TABS, type SourceTab } from '../parallel/batch'
 import { navigable } from '../parallel/targets'
-import { parseLocal } from './planner'
+import { parseLocal, requiresInteraction } from './planner'
 import type { Source } from './types'
 
 export interface Scope {
-	kind: 'all' | 'active' | 'sites' | 'named'
+	kind: 'all' | 'active' | 'sites' | 'named' | 'selected'
 	instruction: string
 	names?: string[]
 	goals?: string[]
 	urls?: string[]
+	tabs?: SourceTab[]
 }
 
 const allTabs =
-	/^(?:(?:请|请帮我|帮我)\s*)?(?:在|对|从)?(?:当前窗口(?:中|里)?的?)?(?:所有|全部|各个|每个|每一个|这些|这几个)(?:已打开的|打开的|的)?\s*(?:标签页?|页面|tabs?)\s*(?:中|里|上)?|^(?:please\s+)?(?:across|in|on) (?:all|each|every|these)(?: open)? tabs?\b/iu
+	/^(?:(?:请|请帮我|帮我)\s*)?(?:在|对|从)?(?:当前窗口(?:中|里)?的?)?(?:已?打开的)?(?:所有|全部|各个|每个|每一个|这些|这几个)(?:已?打开的|的)?\s*(?:标签页?|页面|tabs?)\s*(?:中|里|上)?|^(?:please\s+)?(?:across|in|on) (?:all|each|every|these)(?: open)? tabs?\b/iu
 const currentTab =
 	/^(?:(?:请帮我|请|帮我)\s*)?(?:在|对|从)\s*(?:当前|本)(?:标签页?|页(?:面)?)\s*(?:中|里|上)?|^(?:on|in) (?:this|the current) tab\b/iu
+// Conflicting instructions must not turn an explicit multi-page task into unrestricted chat.
+const hasOtherScope =
+	/https?:\/\/|标签页|(?:所有|全部|各个|每个|每一个|这些|这几个)(?:已?打开的|的)?页面|\btabs?\b/iu
 const textTask =
 	/^(?:总结|概括|归纳|翻译|解释|改写|润色|(?:summari[sz]e|translate|rewrite|paraphrase|explain)\b)/iu
 const named =
@@ -58,11 +62,16 @@ export function routeWorkflow(task: string): Scope | null {
 		const match = text.match(pattern)
 		if (match) {
 			const instruction = trim(text.slice(match[0].length))
-			if (kind === 'active' && textTask.test(instruction)) return null
+			if (
+				kind === 'active' &&
+				!hasOtherScope.test(instruction) &&
+				(textTask.test(instruction) || requiresInteraction(instruction))
+			)
+				return null
 			return { kind, instruction }
 		}
 	}
-	const end = /\s+(?:across|in|on) (?:all|these|each)(?: open)? tabs?[.!]?$/iu.exec(text)
+	const end = /\s+(?:across|in|on) (?:all|these|each|every)(?: open)? tabs?[.!]?$/iu.exec(text)
 	if (end) return { kind: 'all', instruction: text.slice(0, end.index).trim() }
 	const normalized = text.replace(/(?:,|和|与|以及)(?=https?:\/\/)/giu, '，')
 	const sites = urls.exec(normalized)
@@ -74,8 +83,13 @@ export function routeWorkflow(task: string): Scope | null {
 			instruction: trim(normalized.slice(sites[0].length)) || 'read page',
 		}
 	}
-	// Preserve ordinary chat for other tasks, including single actions on one page.
-	if ((parseLocal(text)?.steps.length ?? 0) > 1) return { kind: 'active', instruction: text }
+	// Keep bare single-step requests in chat unless a literal target is explicit.
+	const local = parseLocal(text)
+	if (local && !requiresInteraction(text)) {
+		const [first] = local.steps
+		if (local.steps.length > 1 || (first.action !== 'open' && /[「『“‘"']/.test(text)))
+			return { kind: 'active', instruction: text }
+	}
 	return null
 }
 
@@ -123,6 +137,31 @@ export async function sourcesFor(
 		url: t.url!,
 		title: t.title || new URL(t.url!).hostname,
 	})
+	// A manual selection binds exact sources, not titles or whichever tabs are open later.
+	if (scope.kind === 'selected') {
+		const tabs = scope.tabs ?? []
+		if (
+			!tabs.length ||
+			tabs.length > MAX_TABS ||
+			new Set(tabs.map((t) => t.id)).size !== tabs.length
+		)
+			throw new Error('Choose 1–4 distinct web tabs.')
+		return tabs.map((tab) => {
+			const live = available.find((t) => t.id === tab.id)
+			if (
+				!live ||
+				live.windowId !== tab.windowId ||
+				tab.windowId !== tabs[0].windowId ||
+				live.url !== tab.url ||
+				live.status !== 'complete' ||
+				live.pendingUrl ||
+				live.discarded ||
+				live.frozen
+			)
+				throw new Error('A selected tab changed or is unavailable. Choose the tabs again.')
+			return { tab: source(live) }
+		})
+	}
 	const active = available.find((t) => t.active)
 	if (scope.kind === 'active' || scope.kind === 'sites') {
 		if (!active)

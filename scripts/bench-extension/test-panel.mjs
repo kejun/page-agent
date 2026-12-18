@@ -1,0 +1,68 @@
+import assert from 'node:assert/strict'
+
+export async function testPanel(panel, dummyKey) {
+	const button = (name) => panel.getByRole('button', { name, exact: true })
+	const task = panel.getByRole('textbox', { name: 'Task', exact: true })
+	const key = panel.locator('#jev-api-key')
+	const settings = button('Settings')
+	const history = button('History')
+	const toggle = panel.getByRole('switch', { name: 'Jev acceleration', exact: true })
+	await task.waitFor()
+	assert.ok(await task.evaluate((el) => document.activeElement === el))
+	assert.equal(await panel.locator('header, img[alt="Page Agent"]').count(), 0)
+	const [left, right] = await Promise.all([history.boundingBox(), settings.boundingBox()])
+	assert.ok(left.x > panel.viewportSize().width / 2 && left.x < right.x && right.y < 24)
+	await button('Open an item from a menu').click()
+	const draft = await task.inputValue()
+	assert.match(draft, /dialog/)
+	await settings.click()
+	await key.fill(dummyKey)
+	assert.equal(
+		await panel.getByRole('checkbox', { name: 'Match saved tasks with Jev' }).isChecked(),
+		false
+	)
+	await button('Cancel').click()
+	assert.equal(await task.inputValue(), draft)
+	await settings.click()
+	assert.equal(await key.inputValue(), '')
+	await key.fill(dummyKey)
+	await toggle.click()
+	await button('Save').click()
+	await settings.click()
+	assert.equal(await toggle.getAttribute('aria-checked'), 'false')
+	await toggle.click()
+	await button('Remove key').click()
+	await button('Save').click()
+	await settings.click()
+	assert.equal(await key.inputValue(), '')
+	await key.fill(dummyKey)
+	await button('Save').click()
+	await settings.click()
+	// Simulate a second window clearing the key while this settings form is open.
+	await panel.evaluate(() => {
+		delete window.mock.storage.jevSettings
+		for (const notify of chrome.storage.onChanged.listeners)
+			notify({ jevSettings: { newValue: undefined } }, 'local')
+	})
+	await panel.waitForFunction(() => document.querySelector('#jev-api-key').value === '')
+	await panel.locator('#language').selectOption('zh-CN')
+	await button('Save').click()
+	await button('设置').click()
+	assert.equal(await key.inputValue(), '')
+	await panel.locator('#language').selectOption('en-US')
+	await button('保存').click()
+	await task.fill('')
+	await button('Choose tabs').click()
+	await panel.getByRole('checkbox', { name: /Team Alpha/ }).check()
+	await button('Done').click()
+	await button('Find pricing').click()
+	assert.equal(await task.inputValue(), 'Find “Pricing”')
+	await button('Choose tabs').click()
+	assert.equal(await panel.getByRole('checkbox', { name: /Team Alpha/ }).isChecked(), true)
+	await button('Done').click()
+	await button('Clear selected tabs').click()
+	await task.fill('')
+	console.log(
+		'PASS toolbar, shortcuts, draft, language, Jev opt-out, removal and cross-window revocation.'
+	)
+}

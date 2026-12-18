@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
+import { listTabs, openReviewed } from '../parallel/batch'
 import type { PageReply, PageRequest } from '../parallel/targets'
 import { runWorkflow } from './run'
 import { routeWorkflow } from './scope'
@@ -343,5 +344,89 @@ describe('one command across tabs', () => {
 		expect(progress).toHaveLength(emitted)
 		expect(send).toHaveBeenCalledOnce()
 		expect(create).not.toHaveBeenCalled()
+	})
+})
+
+describe('link review in chat', () => {
+	it('offers only unpinned sources for explicit tab selection', async () => {
+		const { pages } = fixture()
+		Object.assign(pages[1], { pinned: true })
+		expect((await listTabs()).map((tab) => tab.id)).toEqual([1])
+	})
+
+	it('publishes a terminal match for explicit review without learning or dispatching its token', async () => {
+		const { run, send, create, http, traces, progress, controller, pages } = fixture(1)
+		const result = await run('在所有标签页查找「Pricing」')
+		const preview = result.lanes[0].preview!
+		expect(result.phase).toBe('completed')
+		expect(preview).toMatchObject({
+			tab: { id: 1, windowId: 8, url: pages[0].url },
+			target: {
+				id: 'current-1',
+				label: 'Pricing',
+				role: 'link',
+				href: 'https://site1.test/pricing',
+			},
+			ms: expect.any(Number),
+			message: 'Find Pricing',
+		})
+		expect(progress.slice(0, -1).every((s) => !s.lanes[0]?.preview)).toBe(true)
+		expect(traces.hint(pages[0].url, { action: 'find', target: 'Pricing' })).not.toHaveProperty(
+			'id'
+		)
+		expect(http).not.toHaveBeenCalled()
+		expect(send.mock.calls.map(([, msg]) => msg.action)).toEqual(['find'])
+		expect(create).not.toHaveBeenCalled()
+		expect(await openReviewed([preview], controller.signal)).toMatchObject([{ opened: true }])
+		expect(send.mock.calls.at(-1)).toMatchObject([
+			1,
+			{ action: 'verify', id: 'current-1' },
+			{ frameId: 0 },
+		])
+		expect(create).toHaveBeenCalledWith({
+			url: 'https://site1.test/pricing',
+			windowId: 8,
+			active: false,
+		})
+	})
+
+	it('binds review to the page that actually produced the match after navigation', async () => {
+		const { run } = fixture(1)
+		const result = await run('Across all tabs open Pricing, then find Pricing')
+		expect(result.lanes[0].preview).toMatchObject({
+			tab: { id: 2, url: 'https://site1.test/pricing' },
+			target: { id: 'current-2' },
+		})
+	})
+
+	it('never offers an intermediate match when another step follows it', async () => {
+		const { run, progress } = fixture(1)
+		expect((await run('Across all tabs find Pricing, then read Monthly')).phase).toBe('completed')
+		expect(progress.every((s) => !s.lanes[0]?.preview)).toBe(true)
+	})
+
+	it('keeps only the verified match when another source changes during the final lookup', async () => {
+		const { run, send, pages, reply } = fixture()
+		send.mockImplementation(async (id, msg) => {
+			if (id === 1) pages[0].url = 'https://site1.test/changed'
+			return reply(id, msg)
+		})
+		const result = await run('Across all tabs find Pricing')
+		expect(result.phase).toBe('partial')
+		expect(result.lanes[0].preview).toBeUndefined()
+		expect(result.lanes[1].preview?.target?.id).toBe('current-2')
+	})
+
+	it('withholds completed matches on cancellation while a sibling lookup is still pending', async () => {
+		const { run, send, reply, progress, controller } = fixture()
+		const slow = Promise.withResolvers<PageReply>()
+		send.mockImplementation(async (id, cmd) => (id === 2 ? slow.promise : reply(id, cmd)))
+		const running = run('Across all tabs find Pricing')
+		await vi.waitFor(() => expect(progress.at(-1)?.lanes[0]?.status).toBe('completed'))
+		controller.abort()
+		const result = await running
+		slow.resolve({ kind: 'error', message: 'Stopped' })
+		expect(result.phase).toBe('stopped')
+		expect(progress.every((s) => s.lanes.every((lane) => !lane.preview))).toBe(true)
 	})
 })

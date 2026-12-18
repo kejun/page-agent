@@ -260,13 +260,19 @@ export async function makeFixture(context, output) {
 			const operations = run.actions.filter((m) => m.tabId === id).map((m) => m.action)
 			assert.deepEqual(operations, ['find', 'expand', 'read'])
 		}
-		assert.ok(
-			!(
-				await panel.evaluate(() =>
-					JSON.stringify([window.mock.storage, localStorage, sessionStorage])
-				)
-			).includes(jevKey)
-		)
+		// Only the dedicated extension setting may persist the TypeSafe credential.
+		const stored = await panel.evaluate((key) => {
+			const { jevSettings, ...otherSettings } = window.mock.storage
+			const { apiKey, ...preferences } = jevSettings ?? {}
+			return {
+				enabled: preferences.enabled,
+				saved: apiKey === key,
+				leaked: JSON.stringify([otherSettings, preferences, localStorage, sessionStorage]).includes(
+					key
+				),
+			}
+		}, jevKey)
+		assert.deepEqual(stored, { enabled: true, saved: true, leaked: false })
 		return {
 			llm: run.llm,
 			jev: run.jev,

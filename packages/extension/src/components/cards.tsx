@@ -1,151 +1,74 @@
-import type {
-	AgentActivity,
-	AgentErrorEvent,
-	AgentStepEvent,
-	HistoricalEvent,
-	ObservationEvent,
-	RetryEvent,
-} from '@page-agent/core'
+import type { AgentActivity, AgentStepEvent, HistoricalEvent } from '@page-agent/core'
 import {
-	CheckCircle,
-	Eye,
-	Globe,
-	Keyboard,
-	Mouse,
-	MoveVertical,
+	Check,
+	CheckCircle2,
+	ChevronRight,
+	CircleAlert,
+	Copy,
+	Hand,
+	Loader2,
 	RefreshCw,
-	Sparkles,
-	XCircle,
-	Zap,
 } from 'lucide-react'
-import { Fragment, useState } from 'react'
+import { type ReactNode, useEffect, useState } from 'react'
 
+import { useLocale } from '@/lib/locale'
 import { cn } from '@/lib/utils'
 
-// Result card for done action
-function ResultCard({
-	success,
-	text,
-	children,
-}: {
-	success: boolean
-	text: string
-	children?: React.ReactNode
-}) {
-	return (
-		<div
-			className={cn(
-				'rounded-lg border p-3',
-				success ? 'border-green-500/30 bg-green-500/10' : 'border-destructive/30 bg-destructive/10'
-			)}
-		>
-			<div className="flex items-center gap-2 mb-2">
-				{success ? (
-					<CheckCircle className="size-3.5 text-green-500" />
-				) : (
-					<XCircle className="size-3.5 text-destructive" />
-				)}
-				<span
-					className={cn(
-						'text-xs font-medium',
-						success ? 'text-green-600 dark:text-green-400' : 'text-destructive'
-					)}
-				>
-					Result: {success ? 'Success' : 'Failed'}
-				</span>
-			</div>
-			<p className="text-[12px] text-foreground pl-5 whitespace-pre-wrap">{text}</p>
-			{children}
-		</div>
-	)
+const actions: Record<string, [string, string]> = {
+	click_element_by_index: ['Click', '点击控件'],
+	input_text: ['Enter text', '输入文字'],
+	scroll: ['Scroll', '滚动页面'],
+	scroll_horizontally: ['Scroll horizontally', '横向滚动'],
+	select_dropdown_option: ['Select an option', '选择下拉项'],
+	open_new_tab: ['Open a tab', '打开标签页'],
+	switch_to_tab: ['Switch tabs', '切换标签页'],
+	close_tab: ['Close a tab', '关闭标签页'],
+	read_tabs: ['Read pages', '读取页面'],
+	wait: ['Wait for the page', '等待页面更新'],
+	ask_user: ['Ask for input', '请求补充信息'],
+	execute_javascript: ['Run script', '执行脚本'],
+	done: ['Prepare the answer', '整理结果'],
 }
 
-// Single reflection item with truncation
-function ReflectionItem({ icon, value }: { icon: string; value: string }) {
-	const [expanded, setExpanded] = useState(false)
-
-	return (
-		<Fragment>
-			<span className="text-xs flex justify-center">{icon}</span>
-			<span
-				className={cn(
-					'text-[11px] text-muted-foreground cursor-pointer hover:text-muted-foreground/70',
-					!expanded && 'line-clamp-1'
-				)}
-				onClick={() => setExpanded(!expanded)}
-			>
-				{value}
-			</span>
-		</Fragment>
-	)
+function useActionName(name: string) {
+	const { t } = useLocale()
+	return Object.hasOwn(actions, name) ? t(...actions[name]) : name.replaceAll('_', ' ')
 }
 
-// Reflection section in step card
-function ReflectionSection({
-	reflection,
-}: {
-	reflection: {
-		evaluation_previous_goal?: string
-		memory?: string
-		next_goal?: string
-	}
-}) {
-	const items = [
-		{ icon: '☑️', label: 'eval', value: reflection.evaluation_previous_goal },
-		{ icon: '🧠', label: 'memory', value: reflection.memory },
-		{ icon: '🎯', label: 'goal', value: reflection.next_goal },
-	].filter((item) => item.value)
-
-	if (items.length === 0) return null
-
-	return (
-		<div className="mb-2">
-			{/* <div className="text-[11px] font-semibold text-foreground uppercase tracking-wide mb-2">
-				Reflection
-			</div> */}
-			<div className="grid grid-cols-[14px_1fr] gap-x-2 gap-y-2">
-				{items.map((item) => (
-					<ReflectionItem key={item.label} icon={item.icon} value={item.value!} />
-				))}
-			</div>
-		</div>
-	)
-}
-
-// Get icon for action type
-function ActionIcon({ name, className }: { name: string; className?: string }) {
-	const icons: Record<string, React.ReactNode> = {
-		click_element_by_index: <Mouse className={className} />,
-		input: <Keyboard className={className} />,
-		scroll: <MoveVertical className={className} />,
-		go_to_url: <Globe className={className} />,
-	}
-	return icons[name] || <Zap className={className} />
-}
-
-// Copy button with "Copied!" feedback
 function CopyButton({ text, label }: { text: string; label: string }) {
-	const [copied, setCopied] = useState(false)
-
+	const { t } = useLocale()
+	const [state, setState] = useState<'idle' | 'copied' | 'failed'>('idle')
+	useEffect(() => {
+		if (state === 'idle') return
+		const timer = window.setTimeout(() => setState('idle'), 1800)
+		return () => window.clearTimeout(timer)
+	}, [state])
 	return (
 		<button
 			type="button"
-			onClick={() => {
-				navigator.clipboard.writeText(text)
-				setCopied(true)
-				setTimeout(() => setCopied(false), 1500)
+			className="inline-flex items-center gap-1 rounded px-1.5 py-1 text-xs text-muted-foreground hover:text-indigo-600 dark:hover:text-indigo-400 hover:bg-muted cursor-pointer"
+			onClick={async () => {
+				try {
+					await navigator.clipboard.writeText(text)
+					setState('copied')
+				} catch {
+					setState('failed')
+				}
 			}}
-			className="text-[9px] text-muted-foreground hover:text-foreground transition-colors border px-1 rounded shrink-0 cursor-pointer backdrop-blur-xs"
+			aria-live="polite"
 		>
-			{copied ? 'Copied!' : label}
+			{state === 'copied' ? <Check className="size-3.5" /> : <Copy className="size-3.5" />}
+			{state === 'copied'
+				? t('Copied', '已复制')
+				: state === 'failed'
+					? t('Copy failed', '复制失败')
+					: label}
 		</button>
 	)
 }
 
-// Extract message content by role from raw request
 function extractPrompt(rawRequest: unknown, role: 'system' | 'user'): string | null {
 	const messages = (rawRequest as { messages?: { role: string; content?: unknown }[] })?.messages
-	if (!messages) return null
 	if (!Array.isArray(messages)) return null
 	const msg =
 		role === 'system'
@@ -155,63 +78,42 @@ function extractPrompt(rawRequest: unknown, role: 'system' | 'user'): string | n
 	return typeof msg.content === 'string' ? msg.content : JSON.stringify(msg.content, null, 2)
 }
 
-// Raw request/response section (collapsible tabs, for debugging)
 function RawSection({ rawRequest, rawResponse }: { rawRequest?: unknown; rawResponse?: unknown }) {
-	const [activeTab, setActiveTab] = useState<'request' | 'response' | null>(null)
-
-	if (!rawRequest && !rawResponse) return null
-
-	const handleTabClick = (tab: 'request' | 'response') => {
-		setActiveTab(activeTab === tab ? null : tab)
-	}
-
-	const content =
-		activeTab === 'request' ? rawRequest : activeTab === 'response' ? rawResponse : null
-
-	const systemPrompt = activeTab === 'request' ? extractPrompt(rawRequest, 'system') : null
-	const userPrompt = activeTab === 'request' ? extractPrompt(rawRequest, 'user') : null
+	const { t } = useLocale()
+	const [tab, setTab] = useState<'request' | 'response' | null>(null)
+	if (rawRequest == null && rawResponse == null) return null
+	const value = tab === 'request' ? rawRequest : tab === 'response' ? rawResponse : null
+	const content = value != null ? JSON.stringify(value, null, 2) : null
+	const system = tab === 'request' ? extractPrompt(rawRequest, 'system') : null
+	const user = tab === 'request' ? extractPrompt(rawRequest, 'user') : null
 
 	return (
-		<div className="mt-2 border-t border-dashed pt-2">
-			<div className="flex items-center gap-3 -my-1">
-				{rawRequest != null && (
-					<button
-						type="button"
-						onClick={() => handleTabClick('request')}
-						className={cn(
-							'text-[10px] mt-0.5 transition-colors border-b cursor-pointer',
-							activeTab === 'request'
-								? 'text-foreground border-foreground'
-								: 'text-muted-foreground border-transparent hover:text-foreground'
-						)}
-					>
-						Raw Request
-					</button>
-				)}
-				{rawResponse != null && (
-					<button
-						type="button"
-						onClick={() => handleTabClick('response')}
-						className={cn(
-							'text-[10px] mt-0.5 transition-colors border-b cursor-pointer',
-							activeTab === 'response'
-								? 'text-foreground border-foreground'
-								: 'text-muted-foreground border-transparent hover:text-foreground'
-						)}
-					>
-						Raw Response
-					</button>
-				)}
+		<div className="space-y-1.5">
+			<div className="flex flex-wrap gap-3">
+				{(['request', 'response'] as const).map((key) => {
+					if ((key === 'request' ? rawRequest : rawResponse) == null) return null
+					return (
+						<button
+							type="button"
+							key={key}
+							aria-expanded={tab === key}
+							onClick={() => setTab(tab === key ? null : key)}
+							className="text-xs text-muted-foreground cursor-pointer hover:underline aria-expanded:text-indigo-600 dark:aria-expanded:text-indigo-400"
+						>
+							{key === 'request' ? t('Raw Request', '请求原文') : t('Raw Response', '响应原文')}
+						</button>
+					)
+				})}
 			</div>
-			{content != null && (
-				<div className="relative mt-1.5">
-					<div className="absolute top-1 right-1 flex gap-1">
-						{systemPrompt && <CopyButton text={systemPrompt} label="Copy System" />}
-						{userPrompt && <CopyButton text={userPrompt} label="Copy User" />}
-						<CopyButton text={JSON.stringify(content, null, 4)} label="Copy" />
+			{content && (
+				<div className="rounded-lg bg-muted/70 p-2">
+					<div className="mb-1 flex gap-1 flex-wrap justify-end">
+						{system && <CopyButton text={system} label={t('Copy System', '复制系统提示')} />}
+						{user && <CopyButton text={user} label={t('Copy User', '复制用户提示')} />}
+						<CopyButton text={content} label={t('Copy', '复制')} />
 					</div>
-					<pre className="p-2 pt-5 text-[10px] text-foreground/70 bg-muted rounded overflow-x-auto max-h-60 overflow-y-auto">
-						{JSON.stringify(content, null, 4)}
+					<pre dir="ltr" className="max-h-60 overflow-auto text-[11px] text-foreground/80">
+						{content}
 					</pre>
 				</div>
 			)}
@@ -219,169 +121,204 @@ function RawSection({ rawRequest, rawResponse }: { rawRequest?: unknown; rawResp
 	)
 }
 
+function Disclosure({ label, children }: { label: ReactNode; children: ReactNode }) {
+	return (
+		<details className="min-w-0 text-xs [&[open]>summary>svg]:rotate-90">
+			<summary className="flex cursor-pointer list-none items-center gap-1.5 min-h-7 rounded-md text-muted-foreground hover:text-foreground [&::-webkit-details-marker]:hidden">
+				<ChevronRight className="size-3.5 shrink-0 transition-transform" />
+				<span className="truncate">{label}</span>
+			</summary>
+			<div className="mt-1 ml-1.5 space-y-2 border-l pl-3 text-xs leading-relaxed whitespace-pre-wrap wrap-anywhere">
+				{children}
+			</div>
+		</details>
+	)
+}
+
 function StepCard({ event }: { event: AgentStepEvent }) {
-	return (
-		<div className="rounded-lg border-l-2 border-l-blue-500/50 border bg-muted/40 p-2.5">
-			<div className="text-[11px] font-semibold text-foreground tracking-wide mb-2">
-				Step #{event.stepIndex! + 1}
-			</div>
-
-			{/* Reflection */}
-			{event.reflection && <ReflectionSection reflection={event.reflection} />}
-
-			{/* Action */}
-			{event.action && (
-				<div>
-					<div className="text-[11px] font-semibold text-foreground tracking-wide mb-1">
-						Actions
-					</div>
-					<div className="flex items-start gap-2">
-						<ActionIcon
-							name={event.action.name}
-							className="size-3.5 text-blue-500 shrink-0 mt-0.5"
-						/>
-						<div className="flex-1 min-w-0">
-							<p className="text-xs text-foreground/80 mb-0.5 wrap-anywhere break-all line-clamp-1 hover:line-clamp-none">
-								<span className="font-medium text-foreground/70">{event.action.name}</span>
-								{event.action.name !== 'done' && (
-									<span className="text-muted-foreground/70 ml-1.5">
-										{JSON.stringify(event.action.input)}
-									</span>
-								)}
-							</p>
-							<p className="text-[11px] text-muted-foreground/70 grid grid-cols-[auto_1fr] gap-1.5">
-								<span className="">└</span>
-								<span className="wrap-anywhere break-all line-clamp-1 hover:line-clamp-3">
-									{event.action.output}
-								</span>
-							</p>
-						</div>
-					</div>
-				</div>
+	const { t } = useLocale()
+	const { action, reflection, rawRequest, rawResponse } = event
+	const label = useActionName(action.name)
+	const final = action.name === 'done'
+	const answer = action.input as { text?: string; success?: boolean } | undefined
+	const success = answer?.success ?? true
+	const text = answer?.text || action.output || ''
+	const index = event.stepIndex + 1
+	const details = (
+		<Disclosure
+			label={
+				final
+					? t('Answer details', '回答详情')
+					: t(`Step ${index} · ${label}`, `第 ${index} 步 · ${label}`)
+			}
+		>
+			{!final && (
+				<>
+					<code dir="ltr" className="block text-[11px] text-muted-foreground">
+						{action.name} {JSON.stringify(action.input)}
+					</code>
+					{action.output && !action.output.startsWith('❌') && <p dir="auto">{action.output}</p>}
+				</>
 			)}
-
-			{/* Raw Response */}
-			<RawSection rawRequest={event.rawRequest} rawResponse={event.rawResponse} />
-		</div>
+			{reflection?.evaluation_previous_goal && <p>{reflection.evaluation_previous_goal}</p>}
+			{reflection?.memory && <p>{reflection.memory}</p>}
+			{reflection?.next_goal && <p>{reflection.next_goal}</p>}
+			<RawSection rawRequest={rawRequest} rawResponse={rawResponse} />
+		</Disclosure>
 	)
-}
-
-function ObservationCard({ event }: { event: ObservationEvent }) {
-	return (
-		<div className="rounded-lg border-l-2 border-l-green-500/50 border bg-muted/40 p-2.5">
-			{/* <div className="text-[11px] font-semibold text-foreground uppercase tracking-wide mb-2">
-				Observation
-			</div> */}
-			<div className="flex items-start gap-2">
-				<Eye className="size-3.5 text-green-500 shrink-0 mt-0.5" />
-				<span className="text-[11px] text-muted-foreground">{event.content}</span>
-			</div>
-		</div>
-	)
-}
-
-function RetryCard({ event }: { event: RetryEvent }) {
-	return (
-		<div className="rounded-lg border border-amber-500/30 bg-amber-500/10 p-2.5">
-			<div className="flex items-start gap-1.5">
-				<RefreshCw className="size-3 text-amber-500 shrink-0 mt-0.5" />
-				<span className="text-xs text-amber-600 dark:text-amber-400">
-					{event.message} ({event.attempt}/{event.maxAttempts})
-				</span>
-			</div>
-		</div>
-	)
-}
-
-function ErrorCard({ event }: { event: AgentErrorEvent }) {
-	return (
-		<div className="rounded-lg border border-destructive/30 bg-destructive/10 p-2.5">
-			<div className="flex items-start gap-1.5">
-				<XCircle className="size-3 text-destructive shrink-0 mt-0.5" />
-				<span className="text-xs text-destructive">{event.message}</span>
-			</div>
-			<RawSection rawResponse={event.rawResponse} />
-		</div>
-	)
-}
-
-// History event card component
-export function EventCard({ event }: { event: HistoricalEvent }) {
-	// Done action - show as result card
-	if (event.type === 'step' && event.action?.name === 'done') {
-		const input = event.action.input as { text?: string; success?: boolean }
+	if (!final) {
+		if (!action.output?.startsWith('❌')) return details
 		return (
-			<>
-				<StepCard event={event as AgentStepEvent} />
-				<ResultCard
-					success={input?.success ?? true}
-					text={input?.text || event.action.output || ''}
-				/>
-			</>
+			<div className="space-y-1 rounded-lg bg-amber-50 px-3 py-2 dark:bg-amber-950/30">
+				<p className="text-xs leading-5 wrap-anywhere text-amber-900 dark:text-amber-200">
+					{action.output.slice('❌'.length).trim()}
+				</p>
+				{details}
+			</div>
 		)
 	}
-
-	if (event.type === 'step') {
-		return <StepCard event={event as AgentStepEvent} />
-	}
-
-	if (event.type === 'observation') {
-		return <ObservationCard event={event as ObservationEvent} />
-	}
-
-	if (event.type === 'retry') {
-		return <RetryCard event={event as RetryEvent} />
-	}
-
-	if (event.type === 'error') {
-		return <ErrorCard event={event as AgentErrorEvent} />
-	}
-
-	return null
+	return (
+		<article className="space-y-2 py-1.5">
+			<div className="flex items-center justify-between gap-2">
+				<div
+					className={cn(
+						'flex items-center gap-1.5 text-xs font-medium',
+						success ? 'text-indigo-600 dark:text-indigo-400' : 'text-red-700 dark:text-red-400'
+					)}
+				>
+					{success ? <CheckCircle2 className="size-4" /> : <CircleAlert className="size-4" />}
+					{success ? t('Completed', '已完成') : t('Not completed', '未完成')}
+				</div>
+				{text && <CopyButton key={text} text={text} label={t('Copy answer', '复制回答')} />}
+			</div>
+			<p dir="auto" className="whitespace-pre-wrap wrap-anywhere text-sm leading-6 text-foreground">
+				{text}
+			</p>
+			{(reflection?.evaluation_previous_goal ||
+				reflection?.memory ||
+				reflection?.next_goal ||
+				rawRequest != null ||
+				rawResponse != null) &&
+				details}
+		</article>
+	)
 }
 
-// Activity card with animation
+export function EventCard({ event }: { event: HistoricalEvent }) {
+	const { t } = useLocale()
+	switch (event.type) {
+		case 'step':
+			return <StepCard event={event} />
+		case 'observation':
+			return (
+				<Disclosure label={t('Page details', '页面信息')}>
+					<p dir="auto">{event.content}</p>
+				</Disclosure>
+			)
+		case 'user_takeover':
+			return (
+				<p className="flex items-center gap-2 text-xs text-muted-foreground">
+					<Hand className="size-3.5" />
+					{t('You took over', '已由你接管')}
+				</p>
+			)
+		case 'retry':
+			return (
+				<div className="flex items-start gap-2 text-xs leading-relaxed text-amber-800 dark:text-amber-300">
+					<RefreshCw className="size-3.5 shrink-0 mt-0.5" />
+					<span className="wrap-anywhere">
+						{t('Retrying', '正在重试')} ({event.attempt}/{event.maxAttempts}) · {event.message}
+					</span>
+				</div>
+			)
+		case 'error':
+			return (
+				<div role="alert" className="rounded-lg bg-red-50 dark:bg-red-950/30 p-3 space-y-2">
+					<div className="flex gap-2 items-start text-red-700 dark:text-red-300">
+						<CircleAlert className="size-4 shrink-0 mt-0.5" />
+						<span className="text-[13px] leading-5 wrap-anywhere">
+							{event.message === 'Task aborted' ? t('Task stopped', '任务已停止') : event.message}
+						</span>
+					</div>
+					<RawSection rawResponse={event.rawResponse} />
+				</div>
+			)
+	}
+}
+
+function compact(event: HistoricalEvent) {
+	return (
+		event.type === 'observation' ||
+		(event.type === 'step' &&
+			event.action.name !== 'done' &&
+			!event.action.output?.startsWith('❌'))
+	)
+}
+
+function StepGroup({ events }: { events: HistoricalEvent[] }) {
+	const { t } = useLocale()
+	const steps = events.filter((event) => event.type === 'step')
+	const action = useActionName(steps.at(-1)?.action.name ?? '')
+	const count = steps.length
+	if (events.length === 1) return <EventCard event={events[0]} />
+	const label = count
+		? t(`${count} ${count === 1 ? 'step' : 'steps'} · ${action}`, `${count} 步 · ${action}`)
+		: t('Page details', '页面信息')
+	return (
+		<Disclosure label={label}>
+			{events.map((event, i) => (
+				<EventCard key={i} event={event} />
+			))}
+		</Disclosure>
+	)
+}
+
+// Only group adjacent routine events. Keep errors, retries, handoffs and the answer in order.
+export function TaskEvents({ history }: { history: HistoricalEvent[] }) {
+	const items: ReactNode[] = []
+	let start = 0
+	for (let i = 0; i <= history.length; i++) {
+		const event = history[i]
+		if (event && compact(event)) continue
+		if (i > start) items.push(<StepGroup key={'group' + start} events={history.slice(start, i)} />)
+		if (event) items.push(<EventCard key={i} event={event} />)
+		start = i + 1
+	}
+	return <>{items}</>
+}
+
 export function ActivityCard({ activity }: { activity: AgentActivity }) {
-	const getActivityInfo = () => {
+	const { t } = useLocale()
+	const action = useActionName('tool' in activity ? activity.tool : '')
+	const label = () => {
 		switch (activity.type) {
 			case 'thinking':
-				return { text: 'Thinking...', color: 'text-blue-500' }
+				return t('Planning the next step…', '正在规划下一步…')
 			case 'executing':
-				return { text: `Executing ${activity.tool}...`, color: 'text-amber-500' }
+				return t(`${action}…`, `正在${action}…`)
 			case 'executed':
-				return { text: `Done: ${activity.tool}`, color: 'text-green-500' }
+				return t(`Finished · ${action}`, `步骤结束 · ${action}`)
 			case 'retrying':
-				return {
-					text: `Retrying (${activity.attempt}/${activity.maxAttempts})...`,
-					color: 'text-amber-500',
-				}
+				return t(
+					`Retrying (${activity.attempt}/${activity.maxAttempts})…`,
+					`正在重试（${activity.attempt}/${activity.maxAttempts}）…`
+				)
 			case 'error':
-				return { text: activity.message, color: 'text-destructive' }
+				return activity.message
 		}
 	}
-
-	const info = getActivityInfo()
-
+	const Icon =
+		activity.type === 'error' ? CircleAlert : activity.type === 'executed' ? Check : Loader2
 	return (
-		<div className="flex items-center gap-2 rounded-lg border bg-muted/40 p-2.5 animate-pulse">
-			<div className="relative">
-				<Sparkles className={cn('size-3.5', info.color)} />
-				<span
-					className={cn(
-						'absolute -top-0.5 -right-0.5 size-1.5 rounded-full animate-ping',
-						activity.type === 'thinking'
-							? 'bg-blue-500'
-							: activity.type === 'executing'
-								? 'bg-amber-500'
-								: activity.type === 'retrying'
-									? 'bg-amber-500'
-									: activity.type === 'error'
-										? 'bg-destructive'
-										: 'bg-green-500'
-					)}
-				/>
-			</div>
-			<span className={cn('text-xs', info.color)}>{info.text}</span>
+		<div
+			role="status"
+			className={cn(
+				'flex items-center gap-2 py-1 text-[13px] text-indigo-600 dark:text-indigo-400',
+				activity.type === 'error' && 'text-red-700 dark:text-red-300'
+			)}
+		>
+			<Icon className={cn('size-4 shrink-0', Icon === Loader2 && 'motion-safe:animate-spin')} />
+			<span className="wrap-anywhere">{label()}</span>
 		</div>
 	)
 }

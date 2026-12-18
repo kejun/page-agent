@@ -6,7 +6,14 @@ describe('workflow routing', () => {
 	it.each([
 		['在当前窗口的所有标签页中，打开「Plans」，再读取「Team」', '打开「Plans」，再读取「Team」'],
 		['请帮我对每个打开的标签页，分别进入定价页', '分别进入定价页'],
+		['在这几个标签页里，读取「Title」', '读取「Title」'],
+		['在所有打开的页面提取标题', '提取标题'],
+		['帮我在所有标签页查找「定价」', '查找「定价」'],
+		['请帮我在当前窗口中打开的所有标签页中，分别读取「Pro」', '分别读取「Pro」'],
+		['在已打开的全部页面中，读取「Pro」', '读取「Pro」'],
 		['Across all open tabs, open Plans then read Team', 'open Plans then read Team'],
+		['Please in every open tab, find “Plans”', 'find “Plans”'],
+		['Please open Plans on every open tab.', 'Please open Plans'],
 		['read monthly fees in each tab.', 'read monthly fees'],
 	])('separates the all-tab scope in %s', (task, instruction) => {
 		expect(routeWorkflow(task)).toEqual({ kind: 'all', instruction })
@@ -41,8 +48,47 @@ describe('workflow routing', () => {
 		expect(routeWorkflow('请在当前页面总结这篇文章')).toBeNull()
 		expect(routeWorkflow('On this tab, translate the introduction')).toBeNull()
 		expect(routeWorkflow('请在所有标签页总结这些文章')?.kind).toBe('all')
-		expect(routeWorkflow('在当前页面填写并提交表单')?.kind).toBe('active')
 	})
+	it.each([
+		'在当前页面点击「更多」菜单，点「详情」，等待弹窗打开',
+		'请帮我在当前页面填写并提交表单',
+		'在本页打开「详情」弹窗',
+		'在当前标签页选择「企业版」',
+		'在当前页面点「更多」',
+		'在本页选中套餐并按下回车',
+		'打开弹窗，再读取「标题」',
+		'On this tab, click More and choose Details',
+		'In the current tab, open a dialog',
+		'In the current tab, select the country',
+	])('lets the browser agent handle a single-page interaction (%s)', (instruction) => {
+		expect(routeWorkflow(instruction)).toBeNull()
+	})
+
+	it.each([
+		['在所有标签页点击「更多」菜单', 'all'],
+		['在「Docs」标签页中打开弹窗', 'named'],
+		['打开 https://a.test 和 https://b.test，再填写并提交表单', 'sites'],
+		['在当前页面点击 https://a.test/orders', 'active'],
+		['在当前页面打开弹窗，再在所有标签页填写表单', 'active'],
+		['On this tab click "Confirm" and repeat in all tabs', 'active'],
+		['在当前页面查找「点击提交」', 'active'],
+		['On this tab, find "Open dialog"', 'active'],
+	])('retains explicit workflow boundaries for %s', (task, kind) => {
+		expect(routeWorkflow(task)?.kind).toBe(kind)
+	})
+
+	it.each([
+		'查找『定价』',
+		'读取「价格」',
+		'展开“FAQ”',
+		'帮我查找「点击提交」',
+		'Please find "Plans".',
+		"Read 'Select'",
+		'Locate “Trial”',
+	])('runs a precise quoted command on the current tab (%s)', (instruction) => {
+		expect(routeWorkflow(instruction)).toEqual({ kind: 'active', instruction })
+	})
+
 	it('accepts current-tab requests and infers current-tab scope for local multi-step commands', () => {
 		expect(routeWorkflow('在当前页面中，查看订阅费用')).toEqual({
 			kind: 'active',
@@ -61,6 +107,12 @@ describe('workflow routing', () => {
 		'Explain the words “all tabs”',
 		'Visit https://a.test/',
 		'Find the current exchange rate.',
+		'Search for "Plans" online',
+		'Find "Pricing" or "Settings"',
+		'查找“价格”后点击按钮',
+		'请帮我在当前窗口中打开所有详情',
+		'在已打开的页面查找定价',
+		'Find the top 10 pages on the Internet.',
 	])('leaves ordinary chat and isolated actions to the existing agent (%s)', (task) => {
 		expect(routeWorkflow(task)).toBeNull()
 	})
@@ -162,6 +214,50 @@ describe('workflow sources', () => {
 		await expect(sourcesFor({ ...named, names: ['Docs'] }, generated)).rejects.toThrow()
 		await expect(sourcesFor(all, new Map())).rejects.toThrow()
 	})
+	const selected = { kind: 'selected', instruction: 'read page' } as const
+	it('binds exact selected pages in user order even with unchanged generated results', async () => {
+		query.mockResolvedValue([
+			{ ...alpha, status: 'complete' },
+			{ ...beta, title: 'Renamed', status: 'complete' },
+			{ ...alpha, id: 3, status: 'complete' },
+		])
+		expect(await sourcesFor({ ...selected, tabs: [beta, alpha] }, generated)).toEqual([
+			{ tab: { ...beta, title: 'Renamed' } },
+			{ tab: alpha },
+		])
+		expect(query).toHaveBeenCalledWith({ currentWindow: true })
+	})
+
+	it.each([
+		{ id: 9 },
+		{ windowId: 5 },
+		{ url: beta.url + '?section=changed' },
+		{ pinned: true },
+		{ pendingUrl: beta.url },
+		{ discarded: true },
+		{ frozen: true },
+		{ status: 'loading' },
+	])('rejects the entire selection when one page changes (%#)', async (change) => {
+		query.mockResolvedValue([
+			{ ...alpha, status: 'complete' },
+			{ ...beta, status: 'complete', ...change },
+			{ ...beta, id: 3, status: 'complete' },
+		])
+		await expect(sourcesFor({ ...selected, tabs: [beta, alpha] }, generated)).rejects.toThrow()
+	})
+	it.each([
+		{ tabs: undefined },
+		{ tabs: [] },
+		{ tabs: [alpha, alpha] },
+		{ tabs: [alpha, { ...beta, windowId: 5 }] },
+		{ tabs: Array.from({ length: 5 }, (_, i) => ({ ...alpha, id: i + 1 })) },
+	])('never widens a missing or invalid manual selection (%#)', async ({ tabs }) => {
+		query.mockResolvedValue(
+			(tabs?.length ? tabs : [alpha]).map((t) => ({ ...t, status: 'complete' }))
+		)
+		await expect(sourcesFor({ ...selected, tabs }, generated)).rejects.toThrow()
+	})
+
 	it('uses one active source and normalizes distinct URLs in the given order', async () => {
 		expect(
 			await sourcesFor({ ...sites, urls: ['https://A.test', 'https://b.test/plans'] }, generated)

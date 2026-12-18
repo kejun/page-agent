@@ -129,6 +129,7 @@ try {
 	})
 	const context = await browser.newContext({
 		serviceWorkers: 'block',
+		locale: 'en-US',
 		viewport: { width: 400, height: 850 },
 	})
 	context.setDefaultTimeout(4500)
@@ -159,6 +160,10 @@ try {
 		console.log(await panel.locator('body').ariaSnapshot())
 		console.log('Sidepanel loaded. Three content scripts registered.')
 	} else {
+		const { testPanel } = await import('./test-panel.mjs')
+		await testPanel(panel, dummyKey)
+		assert.equal(jev.length, 0)
+		assert.equal(calls.length, 0)
 		const { testParallel } = await import('./test-parallel.mjs')
 		await testParallel({ panel, pages, tabs, base, calls, jev, dummyKey, opened })
 		const { testFast } = await import('./test-fast.mjs')

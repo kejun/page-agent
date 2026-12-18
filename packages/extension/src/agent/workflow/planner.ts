@@ -51,6 +51,17 @@ const separator =
 const unsupported =
 	/(?:提交|填写|发送|购买|下单|付款|支付|转账|删除|移除|保存|确认|下载|上传|注销|退出登录|点击|修改|编辑|输入|\b(?:submit|fill|send|purchase|buy|pay|transfer|delete|remove|save|confirm|download|upload|logout|sign out|click|modify|edit|type)\b)/i
 
+// Quoted words are labels, so finding "Click here" is still a local read-only task.
+export function requiresInteraction(instruction: string): boolean {
+	const actions = instruction.replace(quotes, ' ')
+	return (
+		unsupported.test(actions) ||
+		/(?:点开|点选|双击|单击|右击|(?:^|请|帮我|再|然后|，|,|\s)点\s|选择|选中|勾选|切换|按下|按回车|弹窗|对话框|下拉菜单|\b(?:choose|select|press|toggle|hover|modal|dialog|dropdown|pop-?up)\b)/iu.test(
+			actions
+		)
+	)
+}
+
 function parseClause(clause: string, labels: string[]): Step | null {
 	const text = clause
 		.trim()

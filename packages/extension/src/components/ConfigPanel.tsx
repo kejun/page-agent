@@ -1,438 +1,568 @@
 import {
+	ArrowLeft,
+	Bot,
+	Check,
+	ChevronDown,
 	Copy,
-	CornerUpLeft,
 	ExternalLink,
 	Eye,
 	EyeOff,
-	FoldVertical,
-	HatGlasses,
-	Home,
 	Loader2,
-	Scale,
-	UnfoldVertical,
+	SlidersHorizontal,
+	Zap,
 } from 'lucide-react'
 import { useEffect, useState } from 'react'
-import { siGithub } from 'simple-icons'
 
-import { DEMO_BASE_URL, DEMO_MODEL, isTestingEndpoint } from '@/agent/constants'
+import { isTestingEndpoint } from '@/agent/constants'
+import { type JevSettings, normalizeJevSettings } from '@/agent/jevSettings'
 import { supportsParallelReads } from '@/agent/parallel/readTabs'
 import type { ExtConfig, LanguagePreference } from '@/agent/useAgent'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Switch } from '@/components/ui/switch'
+import { useLocale } from '@/lib/locale'
 
 interface ConfigPanelProps {
-	config: ExtConfig | null
-	onSave: (config: ExtConfig) => Promise<void>
+	config: ExtConfig
+	jev: JevSettings
+	jevError?: string
+	onSave: (config: ExtConfig, acceleration: JevSettings) => Promise<void>
 	onClose: () => void
+	onClear: () => void
+}
+const fieldStyle = 'text-[13px] h-9 rounded-lg shadow-none'
+const muted = 'text-xs leading-relaxed text-muted-foreground'
+const labelStyle = 'block text-xs font-medium mb-1.5'
+
+function Secret({
+	id,
+	label,
+	value,
+	change,
+	placeholder,
+	readOnly = false,
+}: {
+	id: string
+	label: string
+	value: string
+	change?: (v: string) => void
+	placeholder?: string
+	readOnly?: boolean
+}) {
+	const { t } = useLocale()
+	const [visible, setVisible] = useState(false)
+	return (
+		<div>
+			<label htmlFor={id} className={labelStyle}>
+				{label}
+			</label>
+			<div className="relative">
+				<Input
+					id={id}
+					autoCapitalize="none"
+					placeholder={placeholder}
+					autoComplete="off"
+					spellCheck={false}
+					type={visible ? 'text' : 'password'}
+					value={value}
+					readOnly={readOnly}
+					onChange={(e) => change?.(e.target.value)}
+					className={fieldStyle + ' pr-10'}
+				/>
+				<Button
+					type="button"
+					className="absolute right-1 top-0.5 text-muted-foreground"
+					variant="ghost"
+					size="icon-sm"
+					aria-label={(visible ? t('Hide ', '隐藏') : t('Show ', '显示')) + label}
+					aria-pressed={visible}
+					onClick={() => setVisible(!visible)}
+				>
+					{visible ? <EyeOff /> : <Eye />}
+				</Button>
+			</div>
+		</div>
+	)
 }
 
-export function ConfigPanel({ config, onSave, onClose }: ConfigPanelProps) {
-	const [baseURL, setBaseURL] = useState(config?.baseURL || DEMO_BASE_URL)
-	const [model, setModel] = useState(config?.model || DEMO_MODEL)
-	const [apiKey, setApiKey] = useState(config?.apiKey)
-	const [language, setLanguage] = useState<LanguagePreference>(config?.language)
-	const [maxSteps, setMaxSteps] = useState(config?.maxSteps)
-	const [systemInstruction, setSystemInstruction] = useState(config?.systemInstruction ?? '')
-	const [experimentalLlmsTxt, setExperimentalLlmsTxt] = useState(
-		config?.experimentalLlmsTxt ?? false
-	)
-	const [experimentalIncludeAllTabs, setExperimentalIncludeAllTabs] = useState(
-		config?.experimentalIncludeAllTabs ?? false
-	)
-	const [fastClicks, setFastClicks] = useState(config?.fastClicks === true)
-	const readsAllowed = supportsParallelReads(baseURL)
-	const [parallelReads, setParallelReads] = useState(config?.parallelReads === true)
-	const [disableNamedToolChoice, setDisableNamedToolChoice] = useState(
-		config?.disableNamedToolChoice ?? false
-	)
-	const [advancedOpen, setAdvancedOpen] = useState(false)
-	const [saving, setSaving] = useState(false)
-	const [userAuthToken, setUserAuthToken] = useState('')
+function Connections() {
+	const { t } = useLocale()
+	const [token, setToken] = useState('')
 	const [copied, setCopied] = useState(false)
-	const [showToken, setShowToken] = useState(false)
-	const [showApiKey, setShowApiKey] = useState(false)
-
-	const [prevConfig, setPrevConfig] = useState(config)
-	if (prevConfig !== config) {
-		setPrevConfig(config)
-		setBaseURL(config?.baseURL || DEMO_BASE_URL)
-		setModel(config?.model || DEMO_MODEL)
-		setApiKey(config?.apiKey)
-		setLanguage(config?.language)
-		setMaxSteps(config?.maxSteps)
-		setSystemInstruction(config?.systemInstruction ?? '')
-		setExperimentalLlmsTxt(config?.experimentalLlmsTxt ?? false)
-		setExperimentalIncludeAllTabs(config?.experimentalIncludeAllTabs ?? false)
-		setFastClicks(config?.fastClicks === true)
-		setParallelReads(config?.parallelReads === true)
-		setDisableNamedToolChoice(config?.disableNamedToolChoice ?? false)
-	}
-
-	// Poll for user auth token every second until found
 	useEffect(() => {
-		let interval: NodeJS.Timeout | null = null
-
-		const fetchToken = async () => {
-			const result = await chrome.storage.local.get('PageAgentExtUserAuthToken')
-			const token = result.PageAgentExtUserAuthToken
-			if (typeof token === 'string' && token) {
-				setUserAuthToken(token)
-				if (interval) {
-					clearInterval(interval)
-					interval = null
-				}
-			}
+		const update = (value: unknown) => setToken(typeof value === 'string' ? value : '')
+		const listener = (changes: Record<string, chrome.storage.StorageChange>, area: string) => {
+			if (area === 'local' && changes.PageAgentExtUserAuthToken)
+				update(changes.PageAgentExtUserAuthToken.newValue)
 		}
-
-		fetchToken()
-		interval = setInterval(fetchToken, 1000)
-
-		return () => {
-			if (interval) clearInterval(interval)
-		}
+		chrome.storage.onChanged.addListener(listener)
+		void chrome.storage.local
+			.get('PageAgentExtUserAuthToken')
+			.then((r) => update(r.PageAgentExtUserAuthToken))
+		return () => chrome.storage.onChanged.removeListener(listener)
 	}, [])
+	return (
+		<div className="space-y-2 border-t pt-4">
+			<Secret
+				id="user-auth-token"
+				label={t('User auth token', '网站授权令牌')}
+				value={token}
+				readOnly
+			/>
+			<p className={muted}>
+				{t(
+					'Share only with trusted websites that should control this extension.',
+					'令牌允许网站调用扩展，只提供给你信任的网站。'
+				)}
+			</p>
+			<div className="flex items-center justify-between gap-1">
+				<Button
+					type="button"
+					variant="outline"
+					size="sm"
+					disabled={!token}
+					className="text-xs"
+					onClick={async () => {
+						await navigator.clipboard.writeText(token)
+						setCopied(true)
+					}}
+				>
+					{copied ? <Check /> : <Copy />}
+					{copied ? t('Copied', '已复制') : t('Copy token', '复制令牌')}
+				</Button>
+				<a
+					href="/hub.html"
+					target="_blank"
+					rel="noopener noreferrer"
+					className="inline-flex items-center gap-1 text-xs"
+				>
+					{t('Manage Hub', '管理连接')}
+					<ExternalLink className="size-3.5" />
+				</a>
+			</div>
+		</div>
+	)
+}
 
-	const handleCopyToken = async () => {
-		if (userAuthToken) {
-			await navigator.clipboard.writeText(userAuthToken)
-			setCopied(true)
-			setTimeout(() => setCopied(false), 2000)
+function Option({
+	label,
+	description,
+	checked,
+	onChange,
+	disabled,
+}: {
+	label: string
+	description?: string
+	checked: boolean
+	onChange: (value: boolean) => void
+	disabled?: boolean
+}) {
+	return (
+		<div className="space-y-1">
+			<label className="flex items-center justify-between gap-3 text-[13px]">
+				{label}
+				<Switch
+					aria-label={label}
+					checked={checked}
+					onCheckedChange={onChange}
+					disabled={disabled}
+				/>
+			</label>
+			{description && <p className={muted}>{description}</p>}
+		</div>
+	)
+}
+
+export function ConfigPanel({ config, jev, jevError, onSave, onClose, onClear }: ConfigPanelProps) {
+	const { t } = useLocale()
+	const [draft, setDraft] = useState(config)
+	// Draft edits belong to the snapshot they were made against. Never restore
+	// a credential that was removed in another window while this form was open.
+	const [edit, setEdit] = useState<{ base: JevSettings; value: JevSettings }>()
+	const acc = edit?.base === jev ? edit.value : jev
+	const setAcc = (value: JevSettings) => setEdit({ base: jev, value })
+	const [keyEdited, setKeyEdited] = useState(false)
+	const [advanced, setAdvanced] = useState(false)
+	const [saving, setSaving] = useState(false)
+	const [cleared, setCleared] = useState(false)
+	const [error, setError] = useState('')
+	const patch = (value: Partial<ExtConfig>) => setDraft((prev) => ({ ...prev, ...value }))
+	const custom = supportsParallelReads(draft.baseURL)
+	async function save() {
+		if (saving) return
+		setError('')
+		let acceleration
+		try {
+			acceleration = normalizeJevSettings(acc)
+		} catch {
+			setError(
+				t(
+					'Check the TypeSafe API key. It cannot contain spaces.',
+					'请检查 TypeSafe 密钥格式，密钥中不能包含空格。'
+				)
+			)
+			return
 		}
-	}
-
-	const handleSave = async () => {
+		if (!draft.model.trim() || !draft.baseURL.trim()) {
+			setError(t('Enter a model name and base URL.', '请输入模型名称和 API 地址。'))
+			return
+		}
+		const endpoint = URL.parse(draft.baseURL)
+		if (
+			!endpoint ||
+			!['http:', 'https:'].includes(endpoint.protocol) ||
+			endpoint.username ||
+			endpoint.password
+		) {
+			setError(
+				t(
+					'Use an HTTP or HTTPS base URL without embedded credentials.',
+					'请填写不含账号密码的 HTTP 或 HTTPS 地址。'
+				)
+			)
+			return
+		}
+		if (!keyEdited && draft.apiKey && endpoint.origin !== URL.parse(config.baseURL)?.origin) {
+			setError(
+				t(
+					'Provider changed. Re-enter or clear the chat API key before saving.',
+					'服务地址已更换，请重新填写或清空聊天模型密钥后保存。'
+				)
+			)
+			return
+		}
 		setSaving(true)
 		try {
-			await onSave({
-				apiKey,
-				baseURL,
-				model,
-				language,
-				maxSteps: maxSteps || undefined,
-				systemInstruction: systemInstruction || undefined,
-				experimentalLlmsTxt,
-				experimentalIncludeAllTabs,
-				fastClicks,
-				parallelReads: parallelReads && readsAllowed,
-				disableNamedToolChoice,
-			})
+			await onSave(
+				{
+					...draft,
+					baseURL: draft.baseURL.trim(),
+					model: draft.model.trim(),
+					apiKey: draft.apiKey?.trim() || undefined,
+					parallelReads: custom && !!draft.parallelReads,
+					systemInstruction: draft.systemInstruction?.trim() || undefined,
+				},
+				acceleration
+			)
+		} catch {
+			setError(
+				t(
+					'Could not save all settings. Check the values and try again.',
+					'部分设置未保存，请检查后重试。'
+				)
+			)
 		} finally {
 			setSaving(false)
 		}
 	}
-
 	return (
-		<div className="flex flex-col gap-4 p-4 relative">
-			<div className="flex items-center justify-between">
-				<h2 className="text-base font-semibold">Settings</h2>
+		<form
+			className="flex h-dvh flex-col"
+			onSubmit={(event) => {
+				event.preventDefault()
+				void save()
+			}}
+		>
+			<header className="flex items-center gap-2 border-b px-3 py-2.5">
 				<Button
+					type="button"
 					variant="ghost"
 					size="icon-sm"
+					aria-label={t('Back', '返回')}
 					onClick={onClose}
-					className="absolute top-2 right-3 cursor-pointer"
-					aria-label="Back"
-				>
-					<CornerUpLeft className="size-3.5" />
-				</Button>
-			</div>
-
-			{/* User Auth Token Section */}
-			<div className="flex flex-col gap-1.5 p-3 bg-muted/50 rounded-md border">
-				<label htmlFor="user-auth-token" className="text-xs font-medium text-muted-foreground">
-					User Auth Token
-				</label>
-				<p className="text-[10px] text-muted-foreground mb-1">
-					Give a website the ability to call this extension.
-				</p>
-				<div className="flex gap-2 items-center">
-					<Input
-						id="user-auth-token"
-						readOnly
-						value={
-							userAuthToken
-								? showToken
-									? userAuthToken
-									: `${userAuthToken.slice(0, 4)}${'•'.repeat(userAuthToken.length - 8)}${userAuthToken.slice(-4)}`
-								: 'Loading...'
-						}
-						className="text-xs h-8 font-mono bg-background"
-					/>
-					<Button
-						variant="outline"
-						size="icon"
-						className="h-8 w-8 shrink-0 cursor-pointer"
-						onClick={() => setShowToken(!showToken)}
-						disabled={!userAuthToken}
-						aria-label={showToken ? 'Hide token' : 'Show token'}
-						aria-pressed={showToken}
-					>
-						{showToken ? <EyeOff className="size-3" /> : <Eye className="size-3" />}
-					</Button>
-					<Button
-						variant="outline"
-						size="icon"
-						className="h-8 w-8 shrink-0 cursor-pointer"
-						onClick={handleCopyToken}
-						disabled={!userAuthToken}
-						aria-label="Copy token"
-					>
-						{copied ? <span className="">✓</span> : <Copy className="size-3" />}
-					</Button>
-					<span role="status" aria-live="polite" aria-atomic="true" className="sr-only">
-						{copied ? 'Token copied' : ''}
-					</span>
-				</div>
-			</div>
-
-			{/* Hub link */}
-			<a
-				href="/hub.html"
-				target="_blank"
-				rel="noopener noreferrer"
-				className="flex items-center justify-between p-3 rounded-md border bg-muted/50 text-xs font-medium text-muted-foreground hover:text-foreground hover:border-foreground/20 transition-colors"
-			>
-				Manage Page Agent Hub
-				<ExternalLink className="size-3" />
-			</a>
-
-			<div className="flex flex-col gap-1.5">
-				<label htmlFor="base-url" className="text-xs text-muted-foreground">
-					Base URL
-				</label>
-				<Input
-					id="base-url"
-					placeholder="https://api.openai.com/v1"
-					value={baseURL}
-					onChange={(e) => setBaseURL(e.target.value)}
-					className="text-xs h-8"
-				/>
-			</div>
-
-			{/* Testing API notice */}
-			{isTestingEndpoint(baseURL) && (
-				<div className="p-2.5 rounded-md border border-amber-500/30 bg-amber-500/5 text-[11px] text-muted-foreground leading-relaxed">
-					<Scale className="size-3 inline-block mr-1 -mt-0.5 text-amber-600" />
-					You are using our testing API. By using this you agree to the{' '}
-					<a
-						href="https://github.com/alibaba/page-agent/blob/main/docs/terms-and-privacy.md"
-						target="_blank"
-						rel="noopener noreferrer"
-						className="underline hover:text-foreground"
-					>
-						Terms of Use & Privacy Policy
-					</a>
-				</div>
-			)}
-
-			<div className="flex flex-col gap-1.5">
-				<label htmlFor="model" className="text-xs text-muted-foreground">
-					Model
-				</label>
-				<Input
-					id="model"
-					placeholder="gpt-5.1"
-					value={model}
-					onChange={(e) => setModel(e.target.value)}
-					className="text-xs h-8"
-				/>
-			</div>
-
-			<div className="flex flex-col gap-1.5">
-				<label htmlFor="api-key" className="text-xs text-muted-foreground">
-					API Key
-				</label>
-				<div className="flex gap-2 items-center">
-					<Input
-						id="api-key"
-						type={showApiKey ? 'text' : 'password'}
-						// placeholder="sk-..."
-						value={apiKey}
-						onChange={(e) => setApiKey(e.target.value)}
-						className="text-xs h-8"
-					/>
-					<Button
-						variant="outline"
-						size="icon"
-						className="h-8 w-8 shrink-0 cursor-pointer"
-						onClick={() => setShowApiKey(!showApiKey)}
-						aria-label={showApiKey ? 'Hide API key' : 'Show API key'}
-					>
-						{showApiKey ? <EyeOff className="size-3" /> : <Eye className="size-3" />}
-					</Button>
-				</div>
-			</div>
-
-			<div className="flex flex-col gap-1.5">
-				<label className="text-xs text-muted-foreground">Response Language</label>
-				<select
-					value={language ?? ''}
-					onChange={(e) => setLanguage((e.target.value || undefined) as LanguagePreference)}
-					className="h-8 text-xs rounded-md border border-input bg-background px-2 cursor-pointer"
-				>
-					<option value="">System</option>
-					<option value="en-US">English</option>
-					<option value="zh-CN">中文</option>
-				</select>
-			</div>
-
-			{/* Advanced Config */}
-			<button
-				type="button"
-				onClick={() => setAdvancedOpen(!advancedOpen)}
-				className="flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground cursor-pointer mt-1 font-bold"
-			>
-				Advanced
-				{advancedOpen ? <FoldVertical className="size-3" /> : <UnfoldVertical className="size-3" />}
-			</button>
-
-			{advancedOpen && (
-				<>
-					<div className="flex flex-col gap-1.5">
-						<label htmlFor="max-steps" className="text-xs text-muted-foreground">
-							Max Steps
-						</label>
-						<Input
-							id="max-steps"
-							type="number"
-							placeholder="40"
-							min={1}
-							max={200}
-							value={maxSteps ?? ''}
-							onChange={(e) => setMaxSteps(e.target.value ? Number(e.target.value) : undefined)}
-							className="text-xs h-8 [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none [-moz-appearance:textfield]"
-						/>
-					</div>
-
-					<div className="flex flex-col gap-1.5">
-						<label className="text-xs text-muted-foreground">System Instruction</label>
-						<textarea
-							placeholder="Additional instructions for the agent..."
-							value={systemInstruction}
-							onChange={(e) => setSystemInstruction(e.target.value)}
-							rows={3}
-							className="text-xs rounded-md border border-input bg-background px-3 py-2 resize-y min-h-[60px]"
-						/>
-					</div>
-
-					<label className="flex items-center justify-between cursor-pointer">
-						<span className="text-xs text-muted-foreground">Disable named tool_choice</span>
-						<Switch checked={disableNamedToolChoice} onCheckedChange={setDisableNamedToolChoice} />
-					</label>
-
-					<label className="flex items-center justify-between cursor-pointer">
-						<span className="text-xs text-muted-foreground">Experimental llms.txt support</span>
-						<Switch checked={experimentalLlmsTxt} onCheckedChange={setExperimentalLlmsTxt} />
-					</label>
-
-					<div className="flex flex-col gap-1.5">
-						<label className="flex items-center justify-between cursor-pointer">
-							<span className="text-xs text-muted-foreground">Fast clicks (experimental)</span>
-							<Switch checked={fastClicks} onCheckedChange={setFastClicks} />
-						</label>
-						<p className="text-[10px] text-muted-foreground">
-							Shortens click delays and checks for covered controls. Slow pages may still be
-							updating when the agent reads them.
-						</p>
-					</div>
-
-					<div className="flex flex-col gap-1.5">
-						<label className="flex items-center justify-between cursor-pointer">
-							<span className="text-xs text-muted-foreground">Read tabs in parallel</span>
-							<Switch
-								checked={parallelReads && readsAllowed}
-								disabled={!readsAllowed}
-								onCheckedChange={setParallelReads}
-								aria-describedby="parallel-reads-notice"
-							/>
-						</label>
-						<p id="parallel-reads-notice" className="text-[10px] text-muted-foreground">
-							Side-panel chat can read 2–4 tracked tabs at once. Excerpts go to your configured chat
-							provider and are saved in local history.
-							{!readsAllowed && ' Choose your own provider to enable this option.'}
-						</p>
-					</div>
-
-					<label className="flex items-center justify-between cursor-pointer">
-						<span className="text-xs text-muted-foreground">Experimental include all tabs</span>
-						<Switch
-							checked={experimentalIncludeAllTabs}
-							onCheckedChange={setExperimentalIncludeAllTabs}
-						/>
-					</label>
-				</>
-			)}
-
-			<div className="flex gap-2 mt-2">
-				<Button variant="outline" onClick={onClose} className="flex-1 h-8 text-xs cursor-pointer">
-					Cancel
-				</Button>
-				<Button
-					onClick={handleSave}
 					disabled={saving}
-					className="flex-1 h-8 text-xs cursor-pointer"
 				>
-					{saving ? <Loader2 className="size-3 animate-spin" /> : 'Save'}
+					<ArrowLeft />
 				</Button>
-			</div>
-
-			{/* Footer */}
-			<div className="mt-4 mb-4 pt-4 border-t border-border/50 flex gap-2 justify-between text-[10px] text-muted-foreground">
-				<div className="flex flex-col justify-between">
-					<span>
-						Version <span className="font-mono">v{__VERSION__}</span>
-					</span>
-
-					<a
-						href="https://github.com/alibaba/page-agent"
-						target="_blank"
-						rel="noopener noreferrer"
-						className="flex items-center gap-1 hover:text-foreground"
+				<h1 className="text-[15px] font-semibold">{t('Settings', '设置')}</h1>
+			</header>
+			<div className="min-h-0 flex-1 overflow-auto">
+				<div className="mx-auto max-w-xl px-5">
+					<section className="space-y-3 border-b py-5">
+						<h2 className="flex items-center gap-2 text-[14px] font-semibold">
+							<Bot className="size-[18px] text-indigo-500" />
+							{t('Chat model', '聊天模型')}
+						</h2>
+						<div>
+							<label htmlFor="base-url" className={labelStyle}>
+								{t('Base URL', 'API 地址')}
+							</label>
+							<Input
+								id="base-url"
+								required
+								placeholder="https://api.openai.com/v1"
+								value={draft.baseURL}
+								onChange={(e) => patch({ baseURL: e.target.value })}
+								className={fieldStyle}
+							/>
+						</div>
+						<div className="grid grid-cols-2 gap-2.5">
+							<div>
+								<label htmlFor="model" className={labelStyle}>
+									{t('Model', '模型名称')}
+								</label>
+								<Input
+									id="model"
+									required
+									value={draft.model}
+									onChange={(e) => patch({ model: e.target.value })}
+									className={fieldStyle}
+								/>
+							</div>
+							<Secret
+								id="api-key"
+								label={t('API key', 'API 密钥')}
+								value={draft.apiKey ?? ''}
+								change={(apiKey) => {
+									setKeyEdited(true)
+									patch({ apiKey })
+								}}
+								placeholder={isTestingEndpoint(draft.baseURL) ? t('Optional', '选填') : undefined}
+							/>
+						</div>
+						{isTestingEndpoint(draft.baseURL) && (
+							<p className={muted}>
+								{t('The demo service may receive page content. ', '演示服务可能接收页面内容。')}
+								<a
+									target="_blank"
+									rel="noopener noreferrer"
+									href="https://github.com/alibaba/page-agent/blob/main/docs/terms-and-privacy.md"
+									className="underline underline-offset-2"
+								>
+									{t('Terms & privacy', '条款与隐私')}
+								</a>
+							</p>
+						)}
+					</section>
+					<section className="space-y-3 border-b py-5">
+						<div className="flex items-center justify-between gap-2">
+							<h2 className="flex items-center gap-2 text-[14px] font-semibold">
+								<Zap className="size-[18px] text-indigo-500" />
+								{t('Jev acceleration', 'Jev 加速')}
+							</h2>
+							<Switch
+								aria-label={t('Jev acceleration', 'Jev 加速')}
+								checked={acc.enabled}
+								onCheckedChange={(enabled) => setAcc({ ...acc, enabled })}
+							/>
+						</div>
+						{jevError && (
+							<p role="alert" className="text-xs text-amber-600">
+								{t(jevError, '无法读取 Jev 配置，已暂时关闭。请重新保存。')}
+							</p>
+						)}
+						<p className={muted}>
+							{acc.enabled
+								? t(
+										'When local matching misses, Jev can find a control by meaning.',
+										'本地没找到同名控件时，Jev 可以根据含义匹配。'
+									)
+								: t(
+										'Off. No requests will be sent to TypeSafe.',
+										'已关闭，不会向 TypeSafe 发送请求。'
+									)}
+						</p>
+						{(acc.enabled || acc.apiKey) && (
+							<>
+								<Secret
+									id="jev-api-key"
+									label={t('TypeSafe API key', 'TypeSafe API 密钥')}
+									value={acc.apiKey}
+									change={(apiKey) =>
+										setAcc({ ...acc, apiKey, matchTasks: apiKey === acc.apiKey && acc.matchTasks })
+									}
+									placeholder={t(
+										'Optional · local matching without a key',
+										'选填，留空只用本地匹配'
+									)}
+								/>
+								<p className={muted}>
+									{t(
+										'Saved on this device. With a key, Jev can receive step goals and short page labels.',
+										'密钥保存在此设备。启用并填入密钥后，TypeSafe 可能收到步骤目标和候选控件名称。'
+									)}
+								</p>
+								{acc.apiKey && (
+									<button
+										type="button"
+										className="text-xs font-medium text-indigo-600 dark:text-indigo-300"
+										onClick={() => setAcc({ ...acc, apiKey: '', matchTasks: false })}
+									>
+										{t('Remove key', '移除密钥')}
+									</button>
+								)}
+							</>
+						)}
+						{acc.enabled && !!acc.apiKey.trim() && (
+							<div>
+								<label className="flex items-center gap-2 text-[13px] font-medium">
+									<input
+										className="size-3.5"
+										type="checkbox"
+										checked={acc.matchTasks}
+										onChange={(e) => setAcc({ ...acc, matchTasks: e.target.checked })}
+									/>
+									{t('Match saved tasks with Jev', '用 Jev 匹配相似任务')}
+								</label>
+								<p className={muted + ' mt-1 ml-5'}>
+									{t(
+										'Also share eligible new and past instructions with TypeSafe to reuse successful steps.',
+										'将符合条件的新旧指令发给 TypeSafe，以便复用成功步骤。'
+									)}
+								</p>
+							</div>
+						)}
+					</section>
+					<div className="flex items-center justify-between gap-3 border-b py-4">
+						<label className="text-[13px] font-medium" htmlFor="language">
+							{t('Interface & responses', '界面与回复语言')}
+						</label>
+						<select
+							id="language"
+							className="rounded-lg border bg-card px-2 py-1.5 text-[13px]"
+							value={draft.language ?? ''}
+							onChange={(e) =>
+								patch({ language: (e.target.value || undefined) as LanguagePreference })
+							}
+						>
+							<option value="">{t('System', '跟随系统')}</option>
+							<option value="en-US">English</option>
+							<option value="zh-CN">中文</option>
+						</select>
+					</div>
+					<button
+						type="button"
+						onClick={() => setAdvanced(!advanced)}
+						aria-expanded={advanced}
+						className="flex w-full items-center gap-2 py-4 text-[13px] font-medium"
 					>
-						<svg role="img" viewBox="0 0 24 24" className="size-3 fill-current">
-							<path d={siGithub.path} />
-						</svg>
-						<span>Source Code</span>
-					</a>
+						<SlidersHorizontal className="size-4" />
+						{t('Advanced', '高级设置')}
+						<ChevronDown className={'ml-auto size-4 ' + (advanced ? 'rotate-180' : '')} />
+					</button>
+					{advanced && (
+						<div className="space-y-4 pb-5">
+							<Option
+								label={t('Fast clicks', '快速点击')}
+								description={t(
+									'Shorten waits after clicks. Slow pages may still be loading.',
+									'缩短点击后的等待时间。部分网页可能尚未更新完成。'
+								)}
+								checked={!!draft.fastClicks}
+								onChange={(fastClicks) => patch({ fastClicks })}
+							/>
+							<Option
+								label={t('Let chat read multiple tabs', '允许聊天模型同时读取多个页面')}
+								description={
+									custom
+										? t(
+												'Send excerpts from 2–4 tracked tabs to your provider and keep them in chat history.',
+												'将 2–4 个任务页面的摘录发给聊天模型，并保存在历史记录中。'
+											)
+										: t(
+												'Requires your own provider. Local multi-tab tasks work without this.',
+												'需要自有模型服务。本地多页操作无需开启此项。'
+											)
+								}
+								checked={!!draft.parallelReads && custom}
+								onChange={(parallelReads) => patch({ parallelReads })}
+								disabled={!custom}
+							/>
+							<div className="flex items-center justify-between gap-3 text-[13px]">
+								<label htmlFor="max-steps">{t('Maximum steps', '最大步骤数')}</label>
+								<Input
+									id="max-steps"
+									type="number"
+									min={1}
+									max={200}
+									placeholder="40"
+									className="h-8 w-24 text-xs"
+									value={draft.maxSteps ?? ''}
+									onChange={(e) =>
+										patch({ maxSteps: e.target.value ? Number(e.target.value) : undefined })
+									}
+								/>
+							</div>
+							<div>
+								<label className={labelStyle} htmlFor="instructions">
+									{t('System instruction', '系统指令')}
+								</label>
+								<textarea
+									id="instructions"
+									className="w-full rounded-lg border p-2 text-xs"
+									rows={3}
+									value={draft.systemInstruction ?? ''}
+									onChange={(e) => patch({ systemInstruction: e.target.value })}
+								/>
+							</div>
+							<Option
+								label={t('Disable named tool choice', '禁用指定工具调用')}
+								checked={!!draft.disableNamedToolChoice}
+								onChange={(disableNamedToolChoice) => patch({ disableNamedToolChoice })}
+							/>
+							<Option
+								label={t('Read llms.txt', '读取 llms.txt')}
+								checked={!!draft.experimentalLlmsTxt}
+								onChange={(experimentalLlmsTxt) => patch({ experimentalLlmsTxt })}
+							/>
+							<Option
+								label={t('Include all tabs in chat context', '在聊天上下文中包含所有标签页')}
+								checked={!!draft.experimentalIncludeAllTabs}
+								onChange={(experimentalIncludeAllTabs) => patch({ experimentalIncludeAllTabs })}
+							/>
+							<div className="flex items-center justify-between gap-3 text-[13px]">
+								<span>{t('Remembered steps', '已记住的操作步骤')}</span>
+								<Button
+									size="sm"
+									variant="outline"
+									type="button"
+									className="text-xs"
+									disabled={cleared}
+									onClick={() => {
+										onClear()
+										setCleared(true)
+									}}
+								>
+									{cleared ? t('Cleared', '已清空') : t('Clear now', '立即清空')}
+								</Button>
+							</div>
+							<Connections />
+							<div className="flex justify-between gap-3 text-xs text-muted-foreground">
+								<span>Page Agent · {__VERSION__}</span>
+								<a
+									target="_blank"
+									rel="noopener noreferrer"
+									href="https://github.com/kejun/page-agent/tree/feat/parallel-jev"
+									className="underline"
+								>
+									{t('Source code', '源代码')}
+								</a>
+							</div>
+						</div>
+					)}
 				</div>
-
-				<div className="flex flex-col items-end">
-					<a
-						href="https://alibaba.github.io/page-agent/"
-						target="_blank"
-						rel="noopener noreferrer"
-						className="flex items-center gap-1 hover:text-foreground"
+			</div>
+			<footer className="space-y-2 border-t bg-background p-3.5">
+				{error && (
+					<p role="alert" className="text-xs text-destructive">
+						{error}
+					</p>
+				)}
+				<div className="mx-auto flex max-w-xl gap-2">
+					<Button
+						type="button"
+						variant="outline"
+						onClick={onClose}
+						disabled={saving}
+						className="flex-1 rounded-xl text-[13px]"
 					>
-						<Home className="size-3" />
-						<span>Home Page</span>
-					</a>
-
-					<a
-						href="https://github.com/alibaba/page-agent/blob/main/docs/terms-and-privacy.md"
-						target="_blank"
-						rel="noopener noreferrer"
-						className="flex items-center gap-1 hover:text-foreground"
-					>
-						<HatGlasses className="size-3" />
-						<span>Privacy</span>
-					</a>
+						{t('Cancel', '取消')}
+					</Button>
+					<Button type="submit" disabled={saving} className="flex-1 rounded-xl text-[13px]">
+						{saving ? <Loader2 className="animate-spin" /> : t('Save', '保存')}
+					</Button>
 				</div>
-			</div>
-
-			{/* attribute */}
-			<div className="text-[10px] text-muted-foreground bg-background fixed bottom-0 w-full flex justify-around">
-				<span className="leading-loose">
-					Built with ♥️ by{' '}
-					<a
-						href="https://github.com/gaomeng1900"
-						target="_blank"
-						rel="noopener noreferrer"
-						className="underline hover:text-foreground"
-					>
-						@Simon
-					</a>
-				</span>
-			</div>
-		</div>
+			</footer>
+		</form>
 	)
 }

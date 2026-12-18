@@ -2,7 +2,6 @@ import assert from 'node:assert/strict'
 
 export async function testFast(panel, page) {
 	const button = (name) => panel.getByRole('button', { name, exact: true })
-	await button('Back').click()
 	await button('Settings').click()
 	await button('Advanced').click()
 	const option = panel.getByRole('switch', { name: /Fast clicks/ })
@@ -12,7 +11,7 @@ export async function testFast(panel, page) {
 	if (process.env.SCREENSHOT)
 		await panel.screenshot({ path: 'settings.png', animations: 'disabled' })
 	await button('Save').click()
-	await button('Parallel').waitFor()
+	await button('Choose tabs').waitFor()
 	assert.equal(await panel.evaluate(() => window.mock.storage.advancedConfig.fastClicks), true)
 	await page.evaluate(() => {
 		document.body.innerHTML =

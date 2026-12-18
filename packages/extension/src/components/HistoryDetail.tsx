@@ -3,8 +3,9 @@ import { useEffect, useState } from 'react'
 
 import { Button } from '@/components/ui/button'
 import { type SessionRecord, deleteSession, getSession } from '@/lib/db'
+import { useLocale } from '@/lib/locale'
 
-import { EventCard } from './cards'
+import { TaskEvents } from './cards'
 
 export function HistoryDetail({
 	sessionId,
@@ -15,64 +16,95 @@ export function HistoryDetail({
 	onBack: () => void
 	onRerun: (task: string) => void
 }) {
+	const { t } = useLocale()
 	const [session, setSession] = useState<SessionRecord | null>(null)
+	const [error, setError] = useState(false)
 
 	useEffect(() => {
-		getSession(sessionId).then((s) => setSession(s ?? null))
+		let mounted = true
+		getSession(sessionId)
+			.then((s) => {
+				if (!mounted) return
+				if (s) setSession(s)
+				else setError(true)
+			})
+			.catch(() => {
+				if (mounted) setError(true)
+			})
+		return () => {
+			mounted = false
+		}
 	}, [sessionId])
 
-	if (!session) {
-		return (
-			<div className="flex items-center justify-center h-screen text-xs text-muted-foreground">
-				Loading...
-			</div>
-		)
+	const remove = async () => {
+		try {
+			await deleteSession(sessionId)
+			onBack()
+		} catch {
+			setError(true)
+		}
 	}
 
 	return (
-		<div className="flex flex-col h-screen bg-background">
-			{/* Header */}
-			<header className="flex items-center gap-2 border-b px-3 py-2">
-				<Button variant="ghost" size="icon-sm" onClick={onBack} className="cursor-pointer">
-					<ArrowLeft className="size-3.5" />
+		<div className="flex flex-col h-dvh bg-background text-foreground">
+			<header className="flex items-center gap-2 border-b px-3 py-2.5">
+				<Button
+					variant="ghost"
+					size="icon-sm"
+					onClick={onBack}
+					className="cursor-pointer"
+					aria-label={t('Back', '返回')}
+					title={t('Back', '返回')}
+				>
+					<ArrowLeft className="size-4" />
 				</Button>
-				<span className="text-sm font-medium truncate">History</span>
+				<h2 className="text-sm font-semibold flex-1 truncate">{t('History', '历史记录')}</h2>
+				{session && (
+					<>
+						<Button
+							variant="ghost"
+							size="sm"
+							onClick={() => onRerun(session.task)}
+							className="text-xs text-indigo-600 hover:text-indigo-700 dark:text-indigo-400 dark:hover:text-indigo-300 cursor-pointer"
+						>
+							<RotateCcw className="size-3.5" />
+							{t('Run again', '再次执行')}
+						</Button>
+						<Button
+							variant="ghost"
+							size="icon-sm"
+							aria-label={t('Delete', '删除')}
+							title={t('Delete', '删除')}
+							onClick={remove}
+							className="text-muted-foreground hover:text-red-600 dark:hover:text-red-400 cursor-pointer"
+						>
+							<Trash2 className="size-3.5" />
+						</Button>
+					</>
+				)}
 			</header>
-
-			{/* Task */}
-			<div className="border-b px-3 py-2 bg-muted/30">
-				<div className="text-[10px] text-muted-foreground uppercase tracking-wide">Task</div>
-				<div className="text-xs font-medium" title={session.task}>
-					{session.task}
-				</div>
-				<div className="mt-2 flex items-center gap-2">
-					<button
-						type="button"
-						onClick={() => onRerun(session.task)}
-						className="flex items-center gap-1 text-[10px] text-muted-foreground hover:text-foreground transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
-					>
-						<RotateCcw className="size-3" />
-						Run again
-					</button>
-					<button
-						type="button"
-						onClick={async () => {
-							await deleteSession(sessionId)
-							onBack()
-						}}
-						className="flex items-center gap-1 text-[10px] text-muted-foreground hover:text-destructive transition-colors cursor-pointer"
-					>
-						<Trash2 className="size-3" />
-						Delete
-					</button>
-				</div>
-			</div>
-
-			{/* Events (read-only) */}
-			<div className="flex-1 overflow-y-auto p-3 space-y-2">
-				{session.history.map((event, index) => (
-					<EventCard key={index} event={event} />
-				))}
+			<div className="flex-1 overflow-y-auto p-4 space-y-3">
+				{error && (
+					<p role="alert" className="text-sm text-red-700 dark:text-red-300">
+						{t('Could not access this local history entry.', '无法访问这条本地历史记录。')}
+					</p>
+				)}
+				{!error && !session && (
+					<p role="status" className="text-sm text-muted-foreground">
+						{t('Loading…', '加载中…')}
+					</p>
+				)}
+				{session && (
+					<>
+						<p
+							dir="auto"
+							className="ml-auto w-fit max-w-[92%] rounded-2xl rounded-br-md bg-muted px-3.5 py-2.5 text-sm leading-relaxed whitespace-pre-wrap wrap-anywhere"
+						>
+							{session.task}
+						</p>
+						<TaskEvents history={session.history} />
+					</>
+				)}
 			</div>
 		</div>
 	)

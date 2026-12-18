@@ -19,19 +19,22 @@ async function configure(panel) {
 	await panel.locator('#base-url').fill(planner)
 	await panel.locator('#api-key').fill(plannerKey)
 	await panel.locator('#model').fill('stub-planner')
+	const acceleration = panel.getByRole('switch', { name: 'Jev acceleration', exact: true })
+	assert.equal(await acceleration.getAttribute('aria-checked'), 'true')
+	await panel.locator('#jev-api-key').fill(jevKey)
 	await button('Save').click()
-	await button('Workflows').click()
-	await panel.getByLabel('Workflow Jev key').fill(jevKey)
-	await button('Workflows').click()
+	await button('Settings').waitFor()
 }
 
 async function optIn(panel) {
-	const toggle = panel.getByRole('button', { name: 'Workflows', exact: true })
-	await toggle.click()
+	const settings = panel.getByRole('button', { name: 'Settings', exact: true })
+	await settings.click()
+	assert.equal(await panel.locator('#jev-api-key').inputValue(), jevKey)
 	const checkbox = panel.getByRole('checkbox', { name: 'Match saved tasks with Jev' })
 	assert.equal(await checkbox.isChecked(), false)
 	await checkbox.check()
-	await toggle.click()
+	await panel.getByRole('button', { name: 'Save', exact: true }).click()
+	await settings.waitFor()
 }
 
 const browser = await chromium.launch({
@@ -40,6 +43,7 @@ const browser = await chromium.launch({
 try {
 	const context = await browser.newContext({
 		serviceWorkers: 'block',
+		locale: 'en-US',
 		viewport: { width: 410, height: 960 },
 	})
 	context.setDefaultTimeout(8000)
@@ -48,31 +52,41 @@ try {
 	const rows = []
 	async function run(name, instruction, alias, llm, jev, reused) {
 		await begin(rows.length + 1, alias)
-		await panel.locator('textarea').fill(instruction)
-		await panel.getByRole('button', { name: 'Send', exact: true }).click()
-		const section = panel.getByLabel('Workflow results')
+		const main = panel.getByRole('main')
+		if (name === 'plan-replay' || name === 'paraphrase-repeat') {
+			assert.equal(await panel.locator('textarea').inputValue(), '')
+			await main.getByRole('button', { name: 'Run again', exact: true }).click()
+		} else {
+			await panel.locator('textarea').fill(instruction)
+			await panel.getByRole('button', { name: 'Send', exact: true }).click()
+		}
+		const section = panel.getByLabel('Task results', { exact: true })
 		await section.waitFor()
 		await panel.waitForFunction(() =>
 			['completed', 'failed', 'partial', 'stopped'].includes(
-				document.querySelector('[aria-label="Workflow results"]')?.dataset.phase
+				document.querySelector('section[aria-label="Task results"]')?.dataset.phase
 			)
 		)
 		assert.equal(await section.getAttribute('data-phase'), 'completed')
 		const counts = await verify(section)
 		assert.deepEqual(counts, { llm, jev, reused })
-		const text = await section.innerText()
-		assert.ok(text.includes('LLM ' + counts.llm))
-		assert.ok(text.includes('Jev ' + counts.jev))
-		assert.ok(text.includes('Reused ' + counts.reused))
-		assert.ok(text.includes(instruction))
-		if (name === 'plan-replay') assert.ok(text.includes('Saved plan'))
-		if (instruction === paraphrase) assert.ok(text.includes('Jev plan match'))
-		rows.push({ scenario: name, ...counts })
+		const details = section.locator('summary').filter({ hasText: 'Run details' })
+		assert.equal(await details.evaluate((node) => node.closest('details').open), false)
+		assert.ok(await main.getByText(instruction, { exact: true }).isVisible())
 		if (process.env.SCREENSHOT_DIR)
 			await panel.screenshot({
 				path: resolve(process.env.SCREENSHOT_DIR, name + '.png'),
 				animations: 'disabled',
 			})
+		await details.click()
+		assert.equal(await details.evaluate((node) => node.closest('details').open), true)
+		const text = await section.innerText()
+		assert.ok(text.includes('LLM ' + counts.llm))
+		assert.ok(text.includes('Jev ' + counts.jev))
+		assert.ok(text.includes('Reused ' + counts.reused))
+		if (name === 'plan-replay') assert.ok(text.includes('Saved plan'))
+		if (instruction === paraphrase) assert.ok(text.includes('Jev plan match'))
+		rows.push({ scenario: name, ...counts })
 	}
 
 	try {

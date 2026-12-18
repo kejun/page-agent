@@ -156,3 +156,79 @@
 		@apply bg-background text-foreground;
 	}
 }
+
+/* Side panel only. The extension hub shares the base stylesheet. */
+.task-panel {
+	--primary: #5046db;
+	--primary-foreground: #fff;
+	--ring: #8982ec;
+	--foreground: #202238;
+	--muted-foreground: #64697b;
+	--muted: #f5f6fa;
+	--border: #e5e6ef;
+	--input: #dcdee8;
+	color: var(--foreground);
+	background: var(--background);
+	font-family:
+		-apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei',
+		'Noto Sans CJK SC', sans-serif;
+	font-size: 14px;
+	line-height: 1.5;
+}
+.dark .task-panel {
+	--background: #16171e;
+	--foreground: #eeeef5;
+	--card: #1e1f29;
+	--muted: #242531;
+	--muted-foreground: #adb1c5;
+	--border: #343645;
+	--input: #414353;
+	--primary: #6559ea;
+}
+.task-panel button:not(:disabled),
+.task-panel summary,
+.task-panel input[type='checkbox']:not(:disabled) {
+	cursor: pointer;
+}
+.task-panel input[type='checkbox'] {
+	accent-color: var(--primary);
+}
+.task-panel :is(button, summary):focus-visible {
+	outline: 2px solid var(--ring);
+	outline-offset: 2px;
+}
+.task-panel textarea::placeholder,
+.task-panel input::placeholder {
+	color: var(--muted-foreground);
+}
+.task-panel textarea {
+	overflow-wrap: anywhere;
+}
+
+@media (max-height: 640px) {
+	.task-welcome {
+		padding-bottom: 0;
+	}
+	.task-welcome > svg {
+		height: 60px;
+	}
+	.task-welcome > h1 {
+		margin-top: 10px;
+		font-size: 19px;
+	}
+	.task-welcome > div {
+		margin-top: 18px;
+		gap: 8px;
+	}
+	.task-welcome > div button {
+		padding-block: 10px;
+	}
+}
+@media (max-height: 525px) {
+	.task-welcome > svg {
+		display: none;
+	}
+	.task-welcome > h1 {
+		margin-top: 0;
+	}
+}

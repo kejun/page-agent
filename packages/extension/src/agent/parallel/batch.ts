@@ -33,6 +33,7 @@ export async function listTabs(): Promise<SourceTab[]> {
 		tab.url &&
 		navigable(tab.url) &&
 		tab.status === 'complete' &&
+		!tab.pinned &&
 		!tab.pendingUrl &&
 		!tab.discarded &&
 		!tab.frozen

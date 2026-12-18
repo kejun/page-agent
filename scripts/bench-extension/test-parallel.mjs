@@ -9,22 +9,34 @@ export async function testParallel({ panel, pages, tabs, base, calls, jev, dummy
 		assert.equal(calls.filter((c) => c.action === 'verify').length, 0)
 		tabs.forEach((tab) => assert.equal(pages.get(tab.id).url(), tab.url))
 	}
+	const selectAndFind = async (phase) => {
+		await button(/^Choose tabs$/).click()
+		// The scope belongs to one request. Never leave unrelated tabs preselected.
+		const alpha = box(/Team Alpha/)
+		const beta = box(/Team Beta/)
+		const gamma = box(/Team Gamma/)
+		await alpha.waitFor()
+		for (const choice of [alpha, beta, gamma]) assert.equal(await choice.isChecked(), false)
+		await alpha.check()
+		await beta.check()
+		assert.equal(await gamma.isChecked(), false)
+		await button(/^Done$/).click()
+		await panel.locator('textarea').fill('Find “Pricing”')
+		await button(/^Send$/).click()
+		const result = panel.locator(`section[data-phase="${phase}"]`)
+		await result.waitFor()
+		const summary = await result.innerText()
+		assert.match(summary, /Team Alpha/)
+		assert.match(summary, /Team Beta/)
+		assert.doesNotMatch(summary, /Team Gamma/)
+	}
+	await button(/^Choose tabs$/).waitFor()
+	assert.equal(await button(/^(Parallel|Workflows)$/).count(), 0)
+	assert.equal(await panel.locator('input[type="password"]').count(), 0)
 	if (process.env.SCREENSHOT) await panel.screenshot({ path: 'home.png' })
-	await button(/Parallel/).click()
-	const alpha = box(/Team Alpha/)
-	const beta = box(/Team Beta/)
-	const gamma = box(/Team Gamma/)
-	await alpha.check()
-	await beta.check()
-	assert.equal(await gamma.isChecked(), false)
-	const useJev = box(/Use Jev/)
-	assert.equal(await useJev.isChecked(), false)
-	const goal = panel.getByRole('textbox', { name: /Goal/ })
-	await goal.fill('Pricing')
-	const search = button(/Find in tabs/)
-	await search.click()
-	await panel.getByText(/No exact label match/).waitFor()
-	await panel.getByText(/Local/).waitFor()
+	await selectAndFind('partial')
+	assert.equal(await box(/target\/11/).count(), 1)
+	assert.equal(await box(/target\/22/).count(), 0)
 	assert.equal(jev.length, 0)
 	assert.deepEqual(calls.map((c) => c.tabId).sort(), [11, 22])
 	noNavigation()
@@ -32,11 +44,17 @@ export async function testParallel({ panel, pages, tabs, base, calls, jev, dummy
 		'PASS local-only scan: selected tabs only, one exact match, one miss, zero remote requests.'
 	)
 	if (process.env.SCREENSHOT) await panel.screenshot({ path: 'local.png' })
-	await useJev.check()
-	await panel.getByLabel(/Jev API key/).fill(dummyKey)
-	await search.click()
-	await panel.getByText(/Jev.*95%/).waitFor()
-	await panel.getByText(/Local/).waitFor()
+	await button(/^Settings$/).click()
+	const useJev = panel.getByRole('switch', { name: /Jev acceleration/ })
+	assert.equal(await useJev.getAttribute('aria-checked'), 'true')
+	const key = panel.locator('#jev-api-key')
+	assert.equal(await key.inputValue(), '')
+	assert.equal(await key.getAttribute('type'), 'password')
+	await key.fill(dummyKey)
+	await button(/^Save$/).click()
+	await button(/^Choose tabs$/).waitFor()
+	assert.equal(jev.length, 0, 'Saving a key should not send a request')
+	await selectAndFind('completed')
 	assert.equal(jev.length, 1)
 	const [{ body, auth }] = jev
 	assert.equal(auth, true)
@@ -54,13 +72,21 @@ export async function testParallel({ panel, pages, tabs, base, calls, jev, dummy
 		calls.filter((c) => c.action === 'reveal').map((c) => c.tabId),
 		[22]
 	)
-	const stored = await panel.evaluate(() =>
-		JSON.stringify([window.mock.storage, localStorage, sessionStorage])
-	)
-	assert.ok(!stored.includes(dummyKey))
+	// Only the dedicated extension setting may retain the key, never chat provider settings.
+	const stored = await panel.evaluate((secret) => {
+		const { jevSettings, ...other } = window.mock.storage
+		const { apiKey, ...options } = jevSettings
+		return {
+			enabled: options.enabled,
+			keyMatches: apiKey === secret,
+			leaked: JSON.stringify([other, options, localStorage, sessionStorage]).includes(secret),
+		}
+	}, dummyKey)
+	assert.deepEqual(stored, { enabled: true, keyMatches: true, leaked: false })
+	assert.ok(!(await panel.locator('body').innerText()).includes(dummyKey))
 	noNavigation()
 	console.log(
-		'PASS opt-in: only unresolved labels sent to a local Jev stub. The "Costs" match returned to its source tab.'
+		'PASS default Jev setting and key isolation. Only unresolved labels sent to the stub. The "Costs" match returned to its source tab.'
 	)
 	const approvals = panel.getByRole('checkbox', { name: /target\/(11|22)/ })
 	assert.equal(await approvals.count(), 2)
@@ -107,5 +133,6 @@ export async function testParallel({ panel, pages, tabs, base, calls, jev, dummy
 		opened.map((p) => p.url()),
 		[base + '/target/22']
 	)
+	assert.equal(jev.length, 1, 'Link review must not issue another model request')
 	console.log('PASS changed destination: the checked link failed verification and did not open.')
 }

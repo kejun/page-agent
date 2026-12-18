@@ -1,4 +1,4 @@
-import type { SourceTab } from '../parallel/batch'
+import type { Result, SourceTab } from '../parallel/batch'
 
 export interface Step {
 	action: 'open' | 'find' | 'expand' | 'read'
@@ -21,6 +21,8 @@ export interface Metrics {
 }
 
 export interface Lane {
+	/** Ephemeral terminal find result, for explicit review in the side panel only. */
+	preview?: Result
 	plan?: Plan
 	title: string
 	tabId: number

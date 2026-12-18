@@ -1,277 +1,348 @@
-import { History, Layers, Send, Settings, Square } from 'lucide-react'
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { ArrowUp, History, Pencil, RotateCcw, Settings, Square, SquarePen } from 'lucide-react'
+import { useEffect, useRef, useState } from 'react'
 
+import { useJevSettings } from '@/agent/jevSettings'
+import type { SourceTab } from '@/agent/parallel/batch'
+import { useAgent } from '@/agent/useAgent'
 import { ConfigPanel } from '@/components/ConfigPanel'
 import { HistoryDetail } from '@/components/HistoryDetail'
 import { HistoryList } from '@/components/HistoryList'
-import { ParallelPanel } from '@/components/ParallelPanel'
-import { WorkflowOptions, WorkflowResults, useWorkflow } from '@/components/Workflow'
-import { ActivityCard, EventCard } from '@/components/cards'
-import { EmptyState, Logo, MotionOverlay, StatusDot } from '@/components/misc'
+import { TabPicker } from '@/components/TabPicker'
+import { WorkflowResults, chosenScope, useWorkflow } from '@/components/Workflow'
+import { ActivityCard, TaskEvents } from '@/components/cards'
+import { EmptyState, MotionOverlay } from '@/components/misc'
 import { Button } from '@/components/ui/button'
-import {
-	InputGroup,
-	InputGroupAddon,
-	InputGroupButton,
-	InputGroupTextarea,
-} from '@/components/ui/input-group'
 import { saveSession } from '@/lib/db'
+import { LocaleProvider, useLocale } from '@/lib/locale'
 
-import { useAgent } from '../../agent/useAgent'
-
-type View =
-	| { name: 'chat' }
-	| { name: 'parallel' }
-	| { name: 'config' }
-	| { name: 'history' }
-	| { name: 'history-detail'; sessionId: string }
+type View = { name: 'chat' | 'config' | 'history' } | { name: 'history-detail'; sessionId: string }
+interface TaskRequest {
+	task: string
+	tabs: SourceTab[]
+}
 
 export default function App() {
+	const agent = useAgent()
+	return (
+		<LocaleProvider language={agent.config?.language}>
+			<div className="task-panel">
+				<Panel agent={agent} />
+			</div>
+		</LocaleProvider>
+	)
+}
+
+function Panel({ agent }: { agent: ReturnType<typeof useAgent> }) {
+	const { t } = useLocale()
 	const [view, setView] = useState<View>({ name: 'chat' })
-	const [inputValue, setInputValue] = useState('')
+	const [draft, setDraft] = useState('')
+	const [tabs, setTabs] = useState<SourceTab[]>([])
+	const [last, setLast] = useState<TaskRequest>()
+	const [serial, setSerial] = useState(0)
+	const [warning, setWarning] = useState('')
+	const [starting, setStarting] = useState(false)
 	const historyRef = useRef<HTMLDivElement>(null)
 	const textareaRef = useRef<HTMLTextAreaElement>(null)
-
-	const { status, history, activity, currentTask, config, execute, stop, configure } = useAgent()
-	const workflow = useWorkflow(config)
-
-	// Persist session when task finishes
+	const { status, history, activity, currentTask, config, execute, stop, configure } = agent
+	const jev = useJevSettings()
+	const workflow = useWorkflow(config, jev.settings)
+	const running = starting || status === 'running' || workflow.active
+	const ready = !!config && jev.ready
+	const busy = running || !ready
 	const prevStatusRef = useRef(status)
 	useEffect(() => {
 		const prev = prevStatusRef.current
 		prevStatusRef.current = status
-
 		if (
 			prev === 'running' &&
 			(status === 'completed' || status === 'error' || status === 'stopped') &&
-			history.length > 0 &&
+			history.length &&
 			currentTask
 		) {
-			saveSession({ task: currentTask, history, status }).catch((err) =>
-				console.error('[SidePanel] Failed to save session:', err)
+			saveSession({ task: currentTask, history, status }).catch(() =>
+				console.error('[SidePanel] Could not save session')
 			)
 		}
 	}, [status, history, currentTask])
-
-	// Auto-scroll to bottom on new events
 	useEffect(() => {
-		if (historyRef.current) {
-			historyRef.current.scrollTop = historyRef.current.scrollHeight
+		const el = historyRef.current
+		if (el && !workflow.progress) el.scrollTop = el.scrollHeight
+	}, [activity, history, workflow.progress])
+	useEffect(() => {
+		const el = textareaRef.current
+		if (!el) return
+		el.style.height = 'auto'
+		el.style.height = Math.min(152, Math.max(52, el.scrollHeight)) + 'px'
+	}, [draft, view])
+	useEffect(() => {
+		if (view.name === 'chat' && !last) textareaRef.current?.focus()
+	}, [view, last])
+	function focus() {
+		requestAnimationFrame(() => textareaRef.current?.focus())
+	}
+	function compose(task: string, selected: SourceTab[] = []) {
+		setWarning('')
+		setDraft(task)
+		setTabs(selected)
+		focus()
+	}
+	function run(task: string, selected: SourceTab[] = []) {
+		task = task.trim()
+		if (!task || busy) return
+		let scope
+		try {
+			scope = chosenScope(task, selected)
+		} catch {
+			setWarning(
+				t(
+					'Your message names other pages. Remove the tab selection or edit your request.',
+					'指令中已指定其他页面，请移除所选标签页或修改指令。'
+				)
+			)
+			return
 		}
-	}, [history, activity])
-
-	const runTask = useCallback(
-		(task: string) => {
-			const normalizedTask = task.trim()
-			if (!normalizedTask || status === 'running' || workflow.active) return
-
-			setInputValue('')
-			setView({ name: 'chat' })
-
-			if (workflow.start(normalizedTask)) return
-			execute(normalizedTask).catch((error) => {
-				console.error('[SidePanel] Failed to execute task:', error)
+		setWarning('')
+		setLast({ task, tabs: selected })
+		setSerial((s) => s + 1)
+		setDraft('')
+		setTabs([])
+		setView({ name: 'chat' })
+		if (workflow.start(task, scope)) return
+		setStarting(true)
+		void execute(task)
+			.catch(() => {
+				setWarning(t('Unable to run. Check your model settings.', '任务未能执行，请检查模型设置。'))
 			})
-		},
-		[execute, status, workflow]
-	)
-
-	const handleSubmit = useCallback(
-		(e?: React.SyntheticEvent) => {
-			e?.preventDefault()
-			runTask(inputValue)
-		},
-		[inputValue, runTask]
-	)
-
-	const handleStop = useCallback(() => {
-		if (workflow.active) return workflow.stop()
-		console.log('[SidePanel] Stopping task...')
-		stop()
-	}, [stop, workflow])
-
-	const handleKeyDown = (e: React.KeyboardEvent) => {
-		if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
-			e.preventDefault()
-			handleSubmit()
-		}
+			.finally(() => setStarting(false))
 	}
-
-	// --- View routing ---
-
-	if (view.name === 'parallel') {
-		return <ParallelPanel onBack={() => setView({ name: 'chat' })} />
-	}
-
-	if (view.name === 'config') {
+	const back = () => setView({ name: 'chat' })
+	const settings = () => setView({ name: 'config' })
+	const rerun = (task: string) => run(task)
+	if (view.name === 'config' && config)
 		return (
 			<ConfigPanel
 				config={config}
-				onSave={async (newConfig) => {
-					await configure(newConfig)
-					setView({ name: 'chat' })
+				jev={jev.settings}
+				jevError={jev.error}
+				onSave={async (next, acceleration) => {
+					await jev.save(acceleration)
+					await configure(next)
+					back()
 				}}
-				onClose={() => setView({ name: 'chat' })}
+				onClose={back}
+				onClear={workflow.clear}
 			/>
 		)
-	}
-
-	if (view.name === 'history') {
+	if (view.name === 'history')
 		return (
 			<HistoryList
-				onSelect={(id) => setView({ name: 'history-detail', sessionId: id })}
-				onBack={() => setView({ name: 'chat' })}
-				onRerun={runTask}
+				onSelect={(sessionId) => setView({ name: 'history-detail', sessionId })}
+				onBack={back}
+				onRerun={rerun}
 			/>
 		)
-	}
-
-	if (view.name === 'history-detail') {
+	if (view.name === 'history-detail')
 		return (
 			<HistoryDetail
 				sessionId={view.sessionId}
 				onBack={() => setView({ name: 'history' })}
-				onRerun={runTask}
+				onRerun={rerun}
 			/>
 		)
-	}
-
-	// --- Chat view ---
-
-	const isRunning = status === 'running' || workflow.active
-	const showEmptyState = !currentTask && history.length === 0 && !isRunning
 
 	return (
-		<div className="relative flex flex-col h-screen bg-background">
+		<div className="relative flex h-dvh flex-col">
 			<MotionOverlay active={status === 'running'} />
-			{/* Header */}
-			<header className="flex items-center justify-between border-b px-3 py-2">
-				<div className="flex items-center gap-2">
-					<Logo className="size-5" />
-					<span className="text-sm font-medium">Page Agent Ext</span>
-				</div>
-				<div className="flex items-center gap-1">
-					<StatusDot
-						status={
-							workflow.active
-								? 'running'
-								: workflow.progress?.phase === 'completed'
-									? 'completed'
-									: workflow.progress
-										? 'idle'
-										: status
-						}
-					/>
-					<Button
-						variant="ghost"
-						size="sm"
-						className="px-1.5 text-xs gap-1"
-						disabled={isRunning}
-						onClick={() => setView({ name: 'parallel' })}
-					>
-						<Layers className="size-3.5" />
-						Parallel
-					</Button>
+			<nav
+				aria-label={t('Task controls', '任务工具')}
+				className="absolute top-2.5 right-3 z-10 flex gap-0.5 rounded-full bg-background/90 p-0.5 text-muted-foreground backdrop-blur-sm [&_button]:rounded-full [&_svg]:size-[17px]"
+			>
+				{last && (
 					<Button
 						variant="ghost"
 						size="icon-sm"
-						disabled={workflow.active}
-						onClick={() => setView({ name: 'history' })}
-						className="cursor-pointer"
-						aria-label="History"
-						title="History"
+						disabled={busy}
+						title={t('New task', '新任务')}
+						aria-label={t('New task', '新任务')}
+						onClick={() => {
+							workflow.reset()
+							setLast(undefined)
+							compose('')
+						}}
 					>
-						<History className="size-3.5" />
+						<SquarePen />
 					</Button>
-					<Button
-						variant="ghost"
-						size="icon-sm"
-						disabled={workflow.active}
-						onClick={() => setView({ name: 'config' })}
-						className="cursor-pointer"
-						aria-label="Settings"
-						title="Settings"
-					>
-						<Settings className="size-3.5" />
-					</Button>
-				</div>
-			</header>
-
-			{/* Content */}
-			<main className="flex-1 overflow-hidden flex flex-col">
-				{workflow.progress ? (
-					<div className="flex-1 overflow-y-auto p-4">
-						<WorkflowResults progress={workflow.progress} />
-					</div>
+				)}
+				<Button
+					variant="ghost"
+					size="icon-sm"
+					disabled={busy}
+					onClick={() => setView({ name: 'history' })}
+					aria-label={t('History', '历史记录')}
+					title={t('History', '历史记录')}
+				>
+					<History />
+				</Button>
+				<Button
+					variant="ghost"
+					size="icon-sm"
+					disabled={busy}
+					onClick={settings}
+					aria-label={t('Settings', '设置')}
+					title={t('Settings', '设置')}
+				>
+					<Settings />
+				</Button>
+			</nav>
+			<main ref={historyRef} key={serial} className="mt-12 min-h-0 flex-1 overflow-y-auto">
+				{!last ? (
+					<EmptyState selected={tabs.length} onDraft={(task) => compose(task, tabs)} />
 				) : (
-					<>
-						{/* Current task */}
-						{currentTask && (
-							<div className="border-b px-3 py-2 bg-muted/30">
-								<div className="text-[10px] text-muted-foreground uppercase tracking-wide">
-									Task
+					<div className="mx-auto max-w-xl space-y-5 px-4 pt-3 pb-5">
+						<div
+							dir="auto"
+							className="ml-auto w-fit max-w-[93%] whitespace-pre-wrap break-words rounded-2xl rounded-tr-sm bg-indigo-50 px-3.5 py-2.5 text-[13px] leading-relaxed text-indigo-950 dark:bg-indigo-950 dark:text-indigo-100"
+						>
+							{last.tabs.length > 0 && (
+								<div
+									title={last.tabs.map((tab) => tab.title).join(' · ')}
+									className="mb-1 text-xs font-medium text-indigo-600 dark:text-indigo-300 truncate"
+								>
+									{last.tabs.length === 1
+										? last.tabs[0].title
+										: t(`${last.tabs.length} selected tabs`, `已选 ${last.tabs.length} 个标签页`)}
 								</div>
-								<div className="text-xs font-medium truncate" title={currentTask}>
-									{currentTask}
-								</div>
+							)}
+							{last.task}
+						</div>
+						{workflow.progress ? (
+							<WorkflowResults
+								progress={workflow.progress}
+								review={workflow.review}
+								active={workflow.active}
+								onSettings={settings}
+							/>
+						) : (
+							<div className="space-y-3">
+								<TaskEvents history={history} />
+								{activity && <ActivityCard activity={activity} />}
+								{running && !activity && (
+									<p
+										role="status"
+										className="flex gap-2 items-center text-xs text-muted-foreground"
+									>
+										<span className="size-2 rounded-full bg-indigo-500 animate-pulse" />
+										{t('Working…', '正在执行…')}
+									</p>
+								)}
 							</div>
 						)}
-
-						{/* History */}
-						<div ref={historyRef} className="flex-1 overflow-y-auto p-3 space-y-2">
-							{showEmptyState && <EmptyState />}
-
-							{history.map((event, index) => (
-								<EventCard key={index} event={event} />
-							))}
-
-							{/* Activity indicator at bottom */}
-							{activity && <ActivityCard activity={activity} />}
-						</div>
-					</>
+						{!running && !draft && !tabs.length && (
+							<div className="flex flex-wrap items-center gap-2">
+								{workflow.progress && (
+									<Button
+										variant="outline"
+										size="sm"
+										className="gap-1.5 rounded-lg text-xs"
+										onClick={() => run(last.task, last.tabs)}
+									>
+										<RotateCcw className="size-3.5" />
+										{t('Run again', '再执行一次')}
+									</Button>
+								)}
+								<Button
+									variant="ghost"
+									size="sm"
+									className="gap-1.5 rounded-lg text-xs text-muted-foreground"
+									onClick={() => compose(last.task, last.tabs)}
+								>
+									<Pencil className="size-3.5" />
+									{t('Edit request', '修改指令')}
+								</Button>
+							</div>
+						)}
+					</div>
 				)}
 			</main>
-
-			{/* Input */}
-			<footer className="border-t p-3">
-				<WorkflowOptions workflow={workflow} disabled={isRunning} />
-				<InputGroup className="relative rounded-lg">
-					<InputGroupTextarea
+			<footer className="relative mx-auto w-full max-w-xl shrink-0 px-3.5 pb-3.5 pt-2">
+				{warning && (
+					<p role="alert" className="mb-2 text-xs text-amber-700 dark:text-amber-300">
+						{warning}
+					</p>
+				)}
+				<form
+					className="relative rounded-[18px] border border-input bg-card p-2.5 shadow-[0_3px_14px_rgba(34,36,69,0.06)] focus-within:border-indigo-400 focus-within:ring-2 focus-within:ring-indigo-400/10"
+					onSubmit={(e) => {
+						e.preventDefault()
+						run(draft, tabs)
+					}}
+				>
+					<textarea
 						ref={textareaRef}
-						placeholder="Describe your task... (Enter to send)"
-						value={inputValue}
-						onChange={(e) => setInputValue(e.target.value)}
-						onKeyDown={handleKeyDown}
-						disabled={isRunning}
-						className="text-xs pr-12 min-h-10"
+						rows={2}
+						value={draft}
+						aria-label={t('Task', '任务指令')}
+						placeholder={
+							tabs.length
+								? t(
+										'Find, open or read something on these tabs…',
+										'在所选页面查找、打开链接或读取内容…'
+									)
+								: t('What should I do in your browser?', '说说你想在网页上做什么…')
+						}
+						onChange={(e) => {
+							setDraft(e.target.value)
+							setWarning('')
+						}}
+						onKeyDown={(e) => {
+							if (
+								e.key === 'Enter' &&
+								!e.shiftKey &&
+								!e.nativeEvent.isComposing &&
+								e.keyCode !== 229
+							) {
+								e.preventDefault()
+								run(draft, tabs)
+							}
+						}}
+						className="block max-h-[min(152px,32dvh)] w-full resize-none bg-transparent px-1.5 py-1 text-sm leading-relaxed outline-none"
 					/>
-					<InputGroupAddon align="inline-end" className="absolute bottom-0 right-0">
-						{isRunning ? (
-							<InputGroupButton
-								size="icon-sm"
+					<div className="mt-1 flex min-w-0 items-center justify-between gap-2">
+						<TabPicker
+							key={busy ? 'busy' : 'ready'}
+							tabs={tabs}
+							change={(value) => {
+								setTabs(value)
+								setWarning('')
+							}}
+							disabled={busy}
+						/>
+						{running ? (
+							<Button
+								type="button"
+								size="icon"
 								variant="destructive"
-								onClick={handleStop}
-								className="size-7"
-								aria-label="Stop task"
-								title="Stop task"
+								className="rounded-full"
+								onClick={() => (workflow.active ? workflow.stop() : stop())}
+								aria-label={t('Stop task', '停止任务')}
+								title={t('Stop task', '停止任务')}
 							>
-								<Square className="size-3" />
-							</InputGroupButton>
+								<Square className="size-3.5 fill-current" />
+							</Button>
 						) : (
-							<InputGroupButton
-								size="icon-sm"
-								variant="default"
-								onClick={() => handleSubmit()}
-								disabled={!inputValue.trim()}
-								className="size-7 cursor-pointer"
-								aria-label="Send"
-								title="Send"
+							<Button
+								type="submit"
+								size="icon"
+								disabled={!ready || !draft.trim()}
+								aria-label={t('Send', '发送')}
+								title={t('Send · Enter', '发送 · Enter')}
+								className="rounded-full bg-indigo-600 text-white disabled:bg-muted disabled:text-muted-foreground disabled:opacity-100 hover:bg-indigo-700"
 							>
-								<Send className="size-3" />
-							</InputGroupButton>
+								<ArrowUp className="size-5" />
+							</Button>
 						)}
-					</InputGroupAddon>
-				</InputGroup>
+					</div>
+				</form>
 			</footer>
 		</div>
 	)

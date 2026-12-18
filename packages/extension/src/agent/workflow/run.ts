@@ -1,4 +1,4 @@
-import { type SourceTab, send } from '../parallel/batch'
+import { type Result, type SourceTab, send } from '../parallel/batch'
 import { runTabJobs } from '../parallel/queue'
 import type { Preview } from '../parallel/targets'
 import { createDecider } from './decisions'
@@ -185,6 +185,7 @@ export async function runWorkflow(options: Options): Promise<Progress> {
 				const plan = plans.get(goals[job.index])!
 				const seen: Observation[] = []
 				let page = job.tab
+				let preview: Result | undefined
 				let excerpt: { text: string; truncated: boolean } | undefined
 				function arrived(next: SourceTab) {
 					page = next
@@ -222,6 +223,14 @@ export async function runWorkflow(options: Options): Promise<Progress> {
 							const { label, role, href } = target
 							seen.push({ url: page.url, step, hint: { label, role, href } })
 							row.message = actionName[step.action] + ' ' + label
+							if (step.action === 'find' && i === plan.steps.length - 1) {
+								preview = {
+									tab: page,
+									target,
+									message: row.message,
+									ms: Math.round(performance.now() - start),
+								}
+							}
 							if (step.action === 'open') arrived(await follow(page, target, signal))
 							if (step.action === 'expand') {
 								const reply = await send(page, { action: 'expand', id: target.id }, signal)
@@ -234,7 +243,7 @@ export async function runWorkflow(options: Options): Promise<Progress> {
 					row.status = 'completed'
 					row.url = page.url
 					row.message = row.text ? (row.truncated ? 'Excerpt · truncated' : 'Excerpt') : row.message
-					return { goal: goals[job.index], seen }
+					return { goal: goals[job.index], seen, index: job.index, preview }
 				} catch (error) {
 					row.status = signal.aborted ? 'stopped' : 'failed'
 					row.message = signal.aborted ? 'Stopped' : explain(error)
@@ -264,6 +273,10 @@ export async function runWorkflow(options: Options): Promise<Progress> {
 				if (lane.status !== 'completed' && replayed.has(goals[index]))
 					traces.forget(goals[index], scopeByGoal.get(goals[index]))
 			}
+		}
+		// Never publish a review token during a run that can still be cancelled.
+		for (const { value } of successes) {
+			if (value.preview) state.lanes[value.index].preview = value.preview
 		}
 	} catch (error) {
 		state.phase = signal.aborted ? 'stopped' : 'failed'

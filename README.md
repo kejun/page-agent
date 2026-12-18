@@ -1,6 +1,6 @@
 # Page Agent
 
-> **Research fork** · [Run one instruction across tabs](docs/one-command.md) with local planning, verified replay and optional Jev matching. [Manual Parallel and fast clicks](docs/parallel-jev.md) are also available. The store badge below links to the upstream extension.
+> **Research fork** · [Give Page Agent one instruction](docs/one-command.md) in the side panel. Use **Choose tabs** to run supported steps on up to four pages at once. Successful steps can be reused. **Settings → Jev acceleration** is on by default and only contacts TypeSafe with a configured key. The store badge below links to the upstream extension.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="https://page-agent.github.io/assets/readme/banner-dark.png">

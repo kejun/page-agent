@@ -12,12 +12,14 @@ Build the extension with `PAGE_AGENT_STANDALONE=1 npm run build:ext` from the ch
 CHROMIUM_PATH=/usr/bin/chromium node smoke.mjs ../../packages/extension/.output/chrome-mv3
 ```
 
-An optional `SCREENSHOT=1` captures the synthetic review panel to `review.png`. `PREPARE=1` checks content-script behavior and panel startup without running the UI flow. Use the default mode for the full test. A failed assertion or unexpected page exception exits nonzero.
+An optional `SCREENSHOT=1` captures the home screen, tab results, link review and settings in local PNG files. `PREPARE=1` checks content-script behavior and panel startup without running the UI flow. Use the default mode for the full test. A failed assertion or unexpected page exception exits nonzero.
 
 ## What passes through the compiled code
 
 - Content targets are found by visible label. Fixtures cover duplicates, hidden links, URL and deadline mismatches, a changed destination, a missing preview and a reused confirmation.
-- The side panel selects two of three pages. With Jev disabled, one target is local and one is unresolved. An opt-in search sends the unresolved page's labels and goal to a local stub. The fixture responds with the Costs label. The runner checks request scope, secret omission from page messages and local storage, and explicit link approval. It then changes a second preview's destination and expects verification to fail before creating a tab.
+- The initial toolbar floats at the top right. Shortcuts preserve a manual tab selection. The harness checks draft retention, a language change, Jev opt-out and key removal, including a simulated second window revoking the credential.
+- The test uses **Choose tabs** in the main chat box to select two of three pages and sends `Find “Pricing”`. Jev acceleration defaults on. Without a key, one target matches locally and one remains unresolved. Saving a synthetic key in **Settings** makes no model request. A fresh selection and the same instruction send only the unresolved page's candidate labels and the goal to a local stub. The fixture responds with the Costs label. The test verifies that the key appears only in the dedicated extension setting, stays out of page messages and chat settings, and never appears in visible results.
+- The user reviews both destination URLs before selecting one. Only that link opens in a new tab. The test then changes a second preview's destination and expects verification to fail before creating a tab.
 - A UI test toggles the experimental fast-click setting and checks the saved value in mock storage. A separate content-script test dispatches a synthetic PAGE_CONTROL command with fast mode enabled, using the real extracted DOM indices. It checks text entry, a delayed form update, a covered control, a hover-triggered overlay and a detached button. These checks do not test the background transport or a live agent.
 
 All timings in screenshots include local stubs. They are not provider or application benchmarks.
