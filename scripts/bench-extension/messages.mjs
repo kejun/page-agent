@@ -56,7 +56,15 @@ function setup(quote) {
 		if (action === 'get_window_tabs' || action === 'get_task_tabs')
 			return { success: true, tabs: [tab] }
 		if (action === 'get_browser_state')
-			return { title: tab.title, url: tab.url, header: '', content: quote, footer: '' }
+			return {
+				title: tab.title,
+				url: tab.url,
+				header: '',
+				content: quote,
+				footer: '',
+				snapshotId: 'read',
+				indexes: [],
+			}
 		return { success: true, groupId: 5 }
 	}
 }

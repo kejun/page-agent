@@ -103,6 +103,8 @@ function mount(kind) {
 		}
 	if (kind === 'css' || kind === 'pointer') document.querySelector('#field').className = 'css-only'
 	if (kind === 'cover on hover') copy.onmouseover = window.cover
+	if (kind === 'navigate on hover')
+		copy.onmouseover = () => history.replaceState(null, '', '/other')
 	if (kind === 'hide on focus')
 		copy.onfocus = () => {
 			copy.style.visibility = 'hidden'
@@ -237,6 +239,7 @@ const cases = [
 	'pointer',
 	'covered',
 	'cover on hover',
+	'navigate on hover',
 	'hide on focus',
 	'removed',
 	'replace on press',

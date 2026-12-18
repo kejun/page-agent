@@ -10,6 +10,8 @@ const panel = 'chrome-extension://' + id + '/sidepanel.html'
 const url = 'https://app.example.test/'
 const current = { id: 42, windowId: 7, url, title: 'Test', active: true, status: 'complete' }
 const state = {
+	snapshotId: 'doc-42-snapshot',
+	indexes: [1],
 	title: 'Test',
 	url,
 	header: 'Page',
@@ -76,6 +78,9 @@ describe('Active page connection after an extension update', () => {
 	it.each([
 		null,
 		undefined,
+		{ ...state, snapshotId: undefined },
+		{ ...state, indexes: ['1'] },
+		{ ...state, url: 'https://unrelated.example.test/' },
 		{ success: false, error: 'no receiver' },
 		{ ...state, content: null },
 		{ ...state, footer: undefined },

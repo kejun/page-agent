@@ -8,6 +8,10 @@ import { watchMaskState } from './maskState'
 
 export function initPageController() {
 	let pageController: PageController | null = null
+	let snapshot: { id: string; url: string } | undefined
+	window.addEventListener('pagehide', () => {
+		snapshot = undefined
+	})
 
 	const myTabIdPromise = chrome.runtime
 		.sendMessage({ type: 'PAGE_CONTROL', action: 'get_my_tab_id' })
@@ -36,7 +40,10 @@ export function initPageController() {
 	watchMaskState(myTabIdPromise, (visible, stopped) => {
 		const pc = visible ? getPC() : pageController
 		if (!pc) return
-		if (stopped) pageController = null
+		if (stopped) {
+			snapshot = undefined
+			pageController = null
+		}
 		maskWork = maskWork
 			.then(async () => {
 				if (stopped) {
@@ -62,11 +69,36 @@ export function initPageController() {
 		}
 
 		const { action, payload } = message
+		// A new document, a different SPA route or a second observer can
+		// invalidate the index while the model is deciding. Never rebind here.
+		if (
+			message.snapshotId !== undefined &&
+			(!snapshot || snapshot.id !== message.snapshotId || snapshot.url !== window.location.href)
+		) {
+			sendResponse({ success: false, staleSnapshot: true })
+			return
+		}
 		const pc = getPC()
 		const fastClicks = message.fastClicks === true
 		let result: Promise<unknown>
 
 		switch (action) {
+			case 'get_browser_state': {
+				// One token per selector map, kept out of model messages and history.
+				// crypto.randomUUID is unavailable on insecure HTTP pages.
+				const id = crypto.getRandomValues(new Uint32Array(4)).join('-')
+				snapshot = { id, url: window.location.href }
+				result = pc.getBrowserState().then(async (state) => ({
+					...state,
+					snapshotId: id,
+					indexes: await pc.getIndexedControls(),
+				}))
+				break
+			}
+			case 'update_tree':
+				snapshot = undefined
+				result = pc.updateTree()
+				break
 			case 'click_element': {
 				// Use the same indexed controller for both modes. Do not mutate its
 				// config or let extra positional payload arguments opt in.
@@ -81,8 +113,6 @@ export function initPageController() {
 				result = pc.inputText(payload?.[0], payload?.[1], fastClicks)
 				break
 			case 'get_last_update_time':
-			case 'get_browser_state':
-			case 'update_tree':
 			case 'clean_up_highlights':
 			case 'select_option':
 			case 'scroll':
@@ -113,10 +143,6 @@ function getMethodName(action: string): string {
 	switch (action) {
 		case 'get_last_update_time':
 			return 'getLastUpdateTime' as const
-		case 'get_browser_state':
-			return 'getBrowserState' as const
-		case 'update_tree':
-			return 'updateTree' as const
 		case 'clean_up_highlights':
 			return 'cleanUpHighlights' as const
 

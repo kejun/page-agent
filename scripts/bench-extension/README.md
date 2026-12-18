@@ -20,7 +20,12 @@ From the repository root, run `node scripts/bench-extension/current-tab.mjs all`
 
 This harness runs the compiled background, panel and page scripts in separate local Chromium documents. It simulates Chrome messaging, injection and chat responses. Each outgoing model request must contain the extension system prompt with the Chinese language setting applied and a single `AgentOutput` schema requiring only `action`. The pinned-tab case checks that custom instructions appear separately in the user message. The fixtures exercise responses with and without the optional reflection fields.
 
-The fifteen cases cover current and pinned tabs, a missing receiver, reconnection, unchanged waits, missing actions, numeric strings, malformed JSON, unsupported claims, fabricated quotes, hover, clipboard review and three dialog or result checks.
+The nineteen cases cover current and pinned tabs, a missing receiver, reconnection, unchanged waits, missing actions, numeric strings, malformed JSON, unsupported claims, fabricated quotes, hover, clipboard review, navigation, stale indexes and dialog results.
+
+- `route` changes the live document URL with `replaceState` while the simulated browser continues to report the original route. The current tab row and document header must agree. One click and two model decisions complete the task.
+- `route-race` changes the URL after the model decides, immediately before the message reaches the content script. The first request must cause zero clicks. A new decision using the new observation clicks once.
+- `invalid` changes the visible text between invalid proposals. Two requests must exhaust the recovery budget without clicking.
+- `recover` sends one invalid index, renumbers the real controls and checks that the next observation supplies the current indexes. The corrected action must click once.
 
 - `scroll` reads a value below the fold in a dialog. The page reports zero pages below. One indexed scroll with `num_pages: 0` and `pixels: 178` must move the pane exactly 178 CSS pixels, leave the document stationary and reveal the value without clicking Details or Copy.
 - `save` submits a successful completion containing a verbatim failure message. Both the panel and the saved session must reject that success claim.

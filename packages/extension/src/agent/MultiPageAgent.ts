@@ -3,7 +3,7 @@ import * as z from 'zod/v4'
 
 import { RemotePageController } from './RemotePageController'
 import { TabsController } from './TabsController'
-import { repeatWarning, staleIndex } from './actionGuard'
+import { wasBlocked } from './actionGuard'
 import { ObservedPages, completionTool } from './completion'
 import { createReadTabsTool, supportsParallelReads } from './parallel/readTabs'
 import SYSTEM_PROMPT from './system_prompt.md?raw'
@@ -99,7 +99,7 @@ export class MultiPageAgent extends PageAgentCore {
 				const { name, output } = last.action
 				// A rejected proposal never reached the page. Keep the last
 				// dispatched action as the baseline for verifying its outcome.
-				if (output !== repeatWarning && output !== staleIndex) pages.action(name, output)
+				if (!wasBlocked(output)) pages.action(name, output)
 			},
 			pageController: pageController as any,
 			customTools: customTools,

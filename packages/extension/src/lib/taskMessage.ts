@@ -1,9 +1,22 @@
-import { loopStopped, repeatWarning, staleIndex } from '../agent/actionGuard'
+import {
+	invalidIndexStopped,
+	loopStopped,
+	pageChanged,
+	pageChangedStopped,
+	repeatWarning,
+} from '../agent/actionGuard'
 
 // Only translate status strings. Keep page labels and text excerpts verbatim.
 const messages: Record<string, string> = {
 	[repeatWarning.slice('❌'.length).trim()]: '已跳过重复操作，未再次触发控件。',
-	[staleIndex.slice('❌'.length).trim()]: '当前页面中找不到这个编号，未执行操作。',
+	[pageChanged.slice('❌'.length).trim()]: '操作前页面已变化，已跳过本次操作。',
+	['Error: ' + pageChangedStopped]: '操作前页面连续变化，已停止。请等页面稳定后再试。',
+	['Error: ' + invalidIndexStopped]: '连续两次无法定位控件，已停止。请确认目标控件可见后再试。',
+	'Step count exceeded maximum limit': '已达到设置的最大步数，任务未完成。',
+	'Failed to input text: Error: Page changed before typing. Observe again.':
+		'输入前页面已跳转，未写入文字。',
+	'The control index is missing from the latest observation. No action was sent. Locate the control again.':
+		'上次操作时页面或控件编号不匹配，未执行操作。',
 	['Error: ' + loopStopped]: '页面没有进展，已停止重复操作。请核对当前页面后再试。',
 	'InvokeError: Invalid JSON in model arguments. Expected a complete AgentOutput object.':
 		'模型返回的操作参数不是有效的 JSON，本次未执行。',
@@ -109,6 +122,8 @@ const actions: Record<string, string> = { Find: '查找', Read: '读取', Open: 
 
 export function taskMessage(message: string, zh: boolean): string {
 	if (!zh) return message
+	const invalid = /^Invalid control index \[(\d+)\]\./.exec(message)
+	if (invalid) return `当前页面无法定位控件 [${invalid[1]}]，未执行操作。`
 	const fail = /^Failed to (?:click|hover) element: Error: (.*)$/.exec(message)?.[1]
 	if (fail) {
 		if (fail.startsWith('Click target is still transparent.'))
@@ -118,6 +133,8 @@ export function taskMessage(message: string, zh: boolean): string {
 		if (fail.startsWith('Click target is covered'))
 			return '控件被遮挡或不在可见区域，未触发点击。请检查当前弹窗。'
 		if (fail === 'Click target is disabled') return '控件已禁用，未触发点击。'
+		if (fail.startsWith('Target contains a separate control.'))
+			return '目标内还有独立控件，请使用该控件自己的编号。'
 		if (fail.startsWith('Button is busy.')) return '按钮正在加载，已暂停本次操作。'
 		if (fail.startsWith('Click target changed') || fail === 'Click target is detached')
 			return '操作过程中控件发生变化。请先核对页面结果，避免重复操作。'

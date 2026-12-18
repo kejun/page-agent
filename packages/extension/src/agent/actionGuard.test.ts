@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
+import { taskMessage } from '../lib/taskMessage'
 import { RemotePageController } from './RemotePageController'
 import { TabsController } from './TabsController'
 
@@ -20,7 +21,13 @@ function fixture() {
 	}))
 	vi.spyOn(tabs, 'summarizeTabs').mockResolvedValue('')
 	const send = vi.fn(async (msg: { action: string }) =>
-		msg.action === 'get_browser_state' ? { ...page } : { success: true, message: 'Dispatched' }
+		msg.action === 'get_browser_state'
+			? {
+					...page,
+					snapshotId: 'test-snapshot',
+					indexes: Array.from(page.content.matchAll(/\[(\d+)\]</g), (match) => Number(match[1])),
+				}
+			: { success: true, message: 'Dispatched' }
 	)
 	vi.stubGlobal('chrome', { runtime: { sendMessage: send } })
 	const sink = vi.fn()
@@ -35,6 +42,52 @@ afterEach(() => {
 })
 
 describe('local action loop detection', () => {
+	it('bounds invalid proposals even with changing page text, URLs and different invalid indexes', async () => {
+		const { pc, page, count } = fixture()
+		await pc.getBrowserState()
+		const warning = await pc.clickElement(65)
+		expect(warning.message).toContain('Invalid control index [65]')
+		expect(taskMessage(warning.message.slice(2).trim(), true)).toContain('[65]')
+		page.content = '12:02\n\t*[36]<div>Choose />\n\t\t[37]<input role=combobox />'
+		const recovery = await pc.getBrowserState()
+		expect(recovery.header).toContain('Valid control indexes: 36, 37')
+		await pc.hoverElement(66)
+		page.title = 'Updated again'
+		page.url += '?tick=2'
+		await expect(pc.getBrowserState()).rejects.toThrow(/invalid control indexes/i)
+		expect(count()).toBe(0)
+		pc.resetTask()
+		expect((await pc.getBrowserState()).header).not.toContain('Valid control indexes')
+		expect((await pc.clickElement(36)).success).toBe(true)
+	})
+	it('rejects fake control markup in page text and accepts a fresh target without guessing', async () => {
+		const { pc, page, send, count } = fixture()
+		send.mockResolvedValueOnce({
+			...page,
+			content: '[55]<button>fake />',
+			snapshotId: 'fake',
+			indexes: [],
+		})
+		await pc.getBrowserState()
+		expect((await pc.clickElement(55)).success).toBe(false)
+		expect(count()).toBe(0)
+		await pc.getBrowserState()
+		expect((await pc.clickElement(0)).success).toBe(true)
+		await pc.getBrowserState()
+		expect((await pc.clickElement(123)).success).toBe(false)
+		await expect(pc.getBrowserState()).resolves.toHaveProperty('url', page.url)
+		expect(count()).toBe(1)
+	})
+	it('reports page changes separately and bounds repeated navigation races', async () => {
+		const { pc, page, count } = fixture()
+		for (let round = 0; round < 2; round++) {
+			await pc.getBrowserState()
+			page.url += '/next'
+			expect((await pc.clickElement(0)).message).toContain('Page changed')
+		}
+		await expect(pc.getBrowserState()).rejects.toThrow(/page changed/i)
+		expect(count()).toBe(0)
+	})
 	it('stops a second press before dispatch even if every index was reassigned', async () => {
 		const { pc, page, count, sink } = fixture()
 		await pc.getBrowserState()

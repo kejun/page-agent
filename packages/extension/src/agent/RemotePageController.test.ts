@@ -16,6 +16,12 @@ const { click, input, show, hide, dispose, hover } = vi.hoisted(() => ({
 }))
 vi.mock('@page-agent/page-controller', () => ({
 	PageController: class {
+		async getBrowserState() {
+			return { title: 'Task', url: location.href, header: '', content: '[0]<input />', footer: '' }
+		}
+		async getIndexedControls() {
+			return [0]
+		}
 		clickElement = click
 		hoverElement = hover
 		inputText = input
@@ -67,10 +73,10 @@ function connectTabs(...ids: number[]) {
 	return sendMessage
 }
 
-function makeTabs(id: number) {
+function makeTabs(id: number, url = 'https://example.test/') {
 	const tabs = new TabsController()
 	tabs.currentTabId = id
-	vi.spyOn(tabs, 'getTabInfo').mockResolvedValue({ title: 'Test', url: 'https://example.test/' })
+	vi.spyOn(tabs, 'getTabInfo').mockResolvedValue({ title: 'Test', url })
 	return tabs
 }
 
@@ -98,6 +104,20 @@ describe('Remote page controller', () => {
 		vi.restoreAllMocks()
 		vi.unstubAllGlobals()
 		document.body.replaceChildren()
+	})
+
+	it('rejects a superseded snapshot at the same URL and allows a fresh attempt', async () => {
+		connectTabs(8)
+		const tabs = makeTabs(8, location.href)
+		const first = new RemotePageController(tabs, true)
+		const second = new RemotePageController(tabs, true)
+		await first.getBrowserState()
+		await second.getBrowserState()
+		expect((await first.inputText(0, 'value')).message).toContain('Page changed')
+		expect(input).not.toHaveBeenCalled()
+		await first.getBrowserState()
+		expect((await first.inputText(0, 'value')).success).toBe(true)
+		expect(input).toHaveBeenCalledOnce()
 	})
 
 	it('routes hover to the same indexed tab without sending a click', async () => {

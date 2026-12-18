@@ -33,6 +33,8 @@ A model retry in History means another request for the same decision. If the mod
 
 ## When a step makes no progress
 
+For a same-origin route change in the current tab, the extension uses the top frame's latest URL and title when the browser's tab metadata lags behind. Each decision is tied to the observed document, URL and control map. If the page changes before the content script receives the action, the extension skips it and observes again. An invalid control number is reported separately. The next observation provides the current indexes on small pages. Two rejected proposals for changed pages or invalid indexes without an intervening DOM dispatch stop the run, even if unrelated text changes.
+
 The [default chat instructions](../packages/extension/src/agent/system_prompt.md) prioritize direct reading and safe alternatives. An ordinary step can return just one action without repeating the task or its history. Each chat decision still uses the configured model. The separate page-task planner and Jev matching path are unchanged.
 
 Chat compares the current tab, URL, controls, visible text and scroll state with recent DOM actions. A changed index alone does not mean the page advanced. If the model returns to the same panel and tries the same action on the same control, the extension can block it **before** sending it to the page. The next decision can choose a different control or scroll the panel. Two blocked attempts with the page still unchanged stop the run. If a click reply is lost, check the site before trying again, especially for a submission. A changed page or a different control can evade duplicate detection.

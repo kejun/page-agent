@@ -18,7 +18,7 @@ import {
 import * as dom from './dom'
 import type { FlatDomTree, InteractiveElementDomNode } from './dom/dom_tree/type'
 import { getPageInfo } from './dom/getPageInfo'
-import { type RowSnapshot, checkRow, snapshotRow } from './dropdown'
+import { type RowSnapshot, checkRow, selectorInput, snapshotRow } from './dropdown'
 import { patchReact } from './patches/react'
 import { isAnchorElement } from './utils'
 
@@ -125,6 +125,12 @@ export class PageController extends EventTarget {
 	 */
 	async getLastUpdateTime(): Promise<number> {
 		return this.lastTimeUpdate
+	}
+
+	/** Copy the actual selector keys without exposing live DOM references. */
+	async getIndexedControls(): Promise<number[]> {
+		this.assertIndexed()
+		return Array.from(this.selectorMap.keys())
 	}
 
 	/**
@@ -258,7 +264,10 @@ export class PageController extends EventTarget {
 			const elemText = this.elementTextMap.get(index)
 			const observed = this.dropdownRows.get(index)
 			if (observed) checkRow(element, observed)
-			await clickElement(element, fastClicks)
+			const input = selectorInput(element)
+			const indexedInput =
+				input && Array.from(this.selectorMap.values()).some((node) => node.ref === input)
+			await clickElement(element, fastClicks, indexedInput ? input : undefined)
 
 			// Handle links that open in new tabs
 			if (isAnchorElement(element) && element.target === '_blank') {

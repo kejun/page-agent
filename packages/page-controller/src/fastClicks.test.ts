@@ -114,6 +114,28 @@ describe('PageController fastClicks', () => {
 		expect(input.value).toBe('')
 	})
 
+	it.each([false, true])(
+		'never writes across a route change on click (fast=%s)',
+		async (fastClicks) => {
+			const input = document.createElement('input')
+			const { controller } = await indexControl(input, { fastClicks })
+			const url = window.location.href
+			input.onclick = () => history.replaceState(null, '', '#changed')
+			vi.useFakeTimers()
+			try {
+				const result = controller.inputText(0, 'blocked')
+				await vi.runAllTimersAsync()
+				expect(await result).toMatchObject({
+					success: false,
+					message: expect.stringContaining('Page changed before typing'),
+				})
+				expect(input.value).toBe('')
+			} finally {
+				history.replaceState(null, '', url)
+			}
+		}
+	)
+
 	it('uses fast click guards for typing and never writes through an overlay', async () => {
 		const input = document.createElement('input')
 		const { controller, hit } = await indexControl(input)

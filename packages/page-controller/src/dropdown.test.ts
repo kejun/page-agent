@@ -74,6 +74,62 @@ describe.each([false, true])('dropdown actions, fastClicks=%s', (fast) => {
 		expect(document.activeElement).toBe(input)
 		expect(open).toHaveBeenCalledOnce()
 	})
+	it.each([
+		'indexed',
+		'transparent',
+		'not indexed',
+		'replaced',
+		'disabled',
+		'second control',
+		'generic wrapper',
+	])('presses an indexed select surface only on its own search input (%s)', async (kind) => {
+		document.body.innerHTML =
+			'<main id="app" data-page-agent-not-interactive="true"><div class="ant-select-selector"><span><input role="combobox" aria-haspopup="listbox"></span></div></main>'
+		const wrapper = document.querySelector('div')!
+		const input = document.querySelector('input')!
+		if (kind === 'generic wrapper') wrapper.className = ''
+		if (kind === 'transparent') {
+			input.style.opacity = '0'
+			vi.spyOn(input, 'checkVisibility').mockReturnValue(false)
+		}
+		const tree: ReturnType<typeof dom.getFlatTree> = {
+			rootId: 'wrapper',
+			map: {
+				wrapper: {
+					tagName: 'div',
+					isInteractive: true,
+					highlightIndex: 36,
+					ref: wrapper,
+					children: [],
+				},
+			},
+		}
+		if (kind !== 'not indexed') {
+			tree.map.input = { tagName: 'input', isInteractive: true, highlightIndex: 37, ref: input }
+			tree.map.wrapper.children = ['input']
+		}
+		vi.spyOn(dom, 'getFlatTree').mockReturnValue(tree)
+		const controller = new PageController({ fastClicks: fast })
+		await controller.updateTree()
+		if (kind === 'replaced') input.replaceWith(input.cloneNode())
+		if (kind === 'disabled') input.disabled = true
+		if (kind === 'second control') wrapper.appendChild(document.createElement('button'))
+		const hit = document.querySelector('input')!
+		const press = vi.fn()
+		const clicked = vi.fn()
+		hit.onmousedown = press
+		wrapper.onclick = clicked
+		for (const node of [wrapper, hit])
+			vi.spyOn(node, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 280, 32))
+		vi.spyOn(document, 'elementFromPoint').mockReturnValue(hit)
+		vi.useFakeTimers()
+		const result = controller.clickElement(36)
+		await vi.runAllTimersAsync()
+		const expected = kind === 'indexed' || kind === 'transparent'
+		expect((await result).success).toBe(expected)
+		expect(press).toHaveBeenCalledTimes(expected ? 1 : 0)
+		expect(clicked).toHaveBeenCalledTimes(expected ? 1 : 0)
+	})
 	it('clips the click to the visible part of a long, ellipsized label', async () => {
 		const { text, click, open } = await fixture(fast)
 		const range = document.createRange()

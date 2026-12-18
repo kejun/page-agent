@@ -77,6 +77,26 @@ describe('TabsController initial tab', () => {
 			})
 		)
 	})
+
+	it('uses the top-frame route and title for the tracked tab only, even when Chrome lags', async () => {
+		const { controller } = setup(false, 'https://app.test/list')
+		await controller.init('View details', { experimentalIncludeAllTabs: true })
+		const page = { title: 'Details', url: 'https://app.test/details?a=1#panel' }
+		expect(controller.reconcilePage(3, 'https://app.test/list', page)).toBe(false)
+		expect(controller.reconcilePage(1, 'https://app.test/list', page)).toBe(true)
+		expect(await controller.summarizeTabs()).toContain('| 1 | ' + page.url + ' | Details |')
+		expect(controller.getTrackedTab(1)).toMatchObject(page)
+		expect(controller.getTrackedTab(3)?.url).toBe('https://app.test/list')
+		for (const url of [
+			'https://other.test/',
+			'https://user@app.test/',
+			'http://app.test/',
+			'chrome://settings/',
+		]) {
+			expect(controller.reconcilePage(1, page.url, { ...page, url })).toBe(false)
+		}
+		expect(controller.getTrackedTab(1)).toMatchObject(page)
+	})
 })
 
 describe('TabsController task boundaries', () => {

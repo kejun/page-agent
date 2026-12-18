@@ -6,7 +6,12 @@ import { ActionGuard } from './actionGuard'
 const connectionError =
 	'Cannot read the current page. Refresh the tab, check extension site access and try again.'
 
-function isSnapshot(reply: unknown): reply is BrowserState {
+interface IndexedSnapshot extends BrowserState {
+	snapshotId: string
+	indexes: number[]
+}
+
+function isSnapshot(reply: unknown): reply is IndexedSnapshot {
 	if (
 		!reply ||
 		typeof reply !== 'object' ||
@@ -14,8 +19,12 @@ function isSnapshot(reply: unknown): reply is BrowserState {
 		('success' in reply && !reply.success)
 	)
 		return false
-	const value = reply as Partial<BrowserState>
+	const value = reply as Partial<IndexedSnapshot>
 	return (
+		typeof value.snapshotId === 'string' &&
+		value.snapshotId.length > 0 &&
+		Array.isArray(value.indexes) &&
+		value.indexes.every((key) => Number.isSafeInteger(key) && key >= 0) &&
 		typeof value.url === 'string' &&
 		typeof value.title === 'string' &&
 		typeof value.header === 'string' &&
@@ -32,6 +41,7 @@ function sendMessage(message: {
 	targetTabId: number
 	payload?: any
 	fastClicks?: boolean
+	snapshotId?: string
 	expectedUrl?: string
 	expectedWindowId?: number
 }): Promise<any> {
@@ -73,9 +83,11 @@ export class RemotePageController {
 	private lastCopy?: { at: number; id: number; url: string }
 
 	private guard = new ActionGuard()
+	private snapshotId?: string
 
 	resetTask(): void {
 		this.guard = new ActionGuard()
+		this.snapshotId = undefined
 		this.resetCopy()
 	}
 
@@ -97,8 +109,9 @@ export class RemotePageController {
 		const info = id ? await this.tabsController.getTabInfo(id) : undefined
 		if (id !== this.currentTabId) throw new Error(connectionError)
 		const url = info?.url ?? ''
-		if (this.lastCopy && (this.lastCopy.id !== id || this.lastCopy.url !== url)) this.resetCopy()
 		let snapshot: BrowserState
+		let keys: number[] | undefined
+		this.snapshotId = undefined
 		if (!id || !isContentScriptAllowed(url)) {
 			// Keep open_new_tab available when started on a Chrome new tab or from the Hub.
 			snapshot = {
@@ -117,17 +130,27 @@ export class RemotePageController {
 				expectedUrl: url,
 				expectedWindowId: this.tabsController.getTrackedTab(id)?.windowId,
 			})
-			if (!isSnapshot(reply) || id !== this.currentTabId) throw new Error(connectionError)
-			snapshot = reply
+			if (!isSnapshot(reply) || !this.tabsController.reconcilePage(id, url, reply)) {
+				throw new Error(connectionError)
+			}
+			const { snapshotId, indexes, ...page } = reply
+			this.snapshotId = snapshotId
+			keys = indexes
+			snapshot = page
 		}
+		if (this.lastCopy && (this.lastCopy.id !== id || this.lastCopy.url !== snapshot.url))
+			this.resetCopy()
 		this.observedAt = Date.now()
 		const sum = await this.tabsController.summarizeTabs()
 		if (id !== this.currentTabId) throw new Error(connectionError)
-		if (id && isContentScriptAllowed(url)) {
-			const hint = this.guard.observe(id, snapshot)
+		if (id && keys) {
+			const hint = this.guard.observe(id, snapshot, keys)
 			this.observe?.(id, snapshot, hint)
 		}
-		return { ...snapshot, header: sum + '\n\n' + snapshot.header }
+		return {
+			...snapshot,
+			header: sum + '\n\n' + (keys ? this.guard.recoveryHint : '') + snapshot.header,
+		}
 	}
 
 	async updateTree(): Promise<void> {
@@ -199,7 +222,7 @@ export class RemotePageController {
 
 		const url = await this.getCurrentUrl()
 		if (this.currentTabId !== targetTabId) {
-			return { success: false, message: 'Active tab changed before dispatch. Observe again.' }
+			return { success: false, message: this.guard.rejectPageChange() }
 		}
 		if (!isContentScriptAllowed(url)) {
 			return {
@@ -218,8 +241,12 @@ export class RemotePageController {
 			action,
 			targetTabId,
 			payload,
+			snapshotId: this.snapshotId,
 			...(fast && { fastClicks: true }),
 		})
+		if (result?.staleSnapshot === true) {
+			return { success: false, message: this.guard.rejectPageChange() }
+		}
 		this.guard.after(result?.message)
 		// A navigation can close the response port after an action was dispatched.
 		if (typeof result?.message !== 'string') {

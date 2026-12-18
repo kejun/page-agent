@@ -57,12 +57,29 @@ async function controller(page, fastClicks) {
 	const config = { tabs: [{ id: 1, url, title: 'Form' }], extensionId: 'a'.repeat(32) }
 	await evaluate('(' + installMocks.toString() + ')(' + JSON.stringify(config) + ')')
 	await evaluate(content)
-	return (action, ...payload) =>
-		evaluate(
+	let snapshotId
+	let indexes
+	return async (action, ...payload) => {
+		if (action === 'click_element' && !process.env.BASELINE) {
+			assert.ok(snapshotId && indexes.includes(payload[0]), 'Expected an indexed dropdown target')
+		}
+		const reply = await evaluate(
 			'window.mock.dispatch(' +
-				JSON.stringify({ type: 'PAGE_CONTROL', action, payload, fastClicks }) +
+				JSON.stringify({
+					type: 'PAGE_CONTROL',
+					action,
+					payload,
+					fastClicks,
+					snapshotId: action === 'click_element' ? snapshotId : undefined,
+				}) +
 				')'
 		)
+		if (action === 'get_browser_state') {
+			snapshotId = reply.snapshotId
+			indexes = reply.indexes
+		}
+		return reply
+	}
 }
 
 async function visibleRow(target) {

@@ -3,7 +3,14 @@
  * All rights reserved.
  */
 import type { InteractiveElementDomNode } from './dom/dom_tree/type'
-import { checkRow, clickSurface, dropdownPoint, guardNestedAction, snapshotRow } from './dropdown'
+import {
+	checkRow,
+	clickSurface,
+	dropdownPoint,
+	guardNestedAction,
+	selectorInput,
+	snapshotRow,
+} from './dropdown'
 import {
 	clickPointer,
 	disablePassThrough,
@@ -138,8 +145,12 @@ function initialHit(element: HTMLElement, rect: DOMRect, point: ReturnType<typeo
 	throw new Error('Click target is covered or outside the viewport')
 }
 
-export async function clickElement(element: HTMLElement, fastClicks = false): Promise<void> {
-	await interact(element, 'click', fastClicks)
+export async function clickElement(
+	element: HTMLElement,
+	fastClicks = false,
+	indexedInput?: HTMLInputElement
+): Promise<void> {
+	await interact(element, 'click', fastClicks, indexedInput)
 }
 
 export async function hoverElement(element: HTMLElement): Promise<void> {
@@ -147,7 +158,13 @@ export async function hoverElement(element: HTMLElement): Promise<void> {
 }
 
 /** Lock the point and DOM identities before hover. A press is never retried. */
-async function interact(indexed: HTMLElement, action: 'hover' | 'click', fast: boolean) {
+async function interact(
+	indexed: HTMLElement,
+	action: 'hover' | 'click',
+	fast: boolean,
+	indexedInput?: HTMLInputElement
+) {
+	const route = window.location.href
 	const row = snapshotRow(indexed)
 	if (row) checkRow(indexed, row)
 	const element = clickSurface(indexed)
@@ -170,16 +187,22 @@ async function interact(indexed: HTMLElement, action: 'hover' | 'click', fast: b
 		const { hit, x, y } = initialHit(element, rect, point)
 		if (x !== centerX || y !== centerY) await movePointerToElement(element, x, y, true)
 		const validate = () => {
+			// A SPA can reuse the same element across routes during pointer motion.
+			if (window.location.href !== route) throw new Error('Click target changed after navigation')
 			if (row) checkRow(indexed, row)
 			if (element !== indexed && clickSurface(indexed) !== element)
 				throw new Error('Dropdown trigger changed. Observe again.')
-			if (hit !== indexed) guardNestedAction(element, hit)
+			if (hit === indexedInput) {
+				if (selectorInput(element) !== hit)
+					throw new Error('Dropdown trigger changed. Observe again.')
+			} else if (hit !== indexed) guardNestedAction(element, hit)
 			if (point && !point.label.contains(hit))
 				throw new Error('Dropdown label moved or is covered. Observe the menu again.')
 			if (hitAt(element, x, y, true) !== hit)
 				throw new Error('Click target changed or is covered. Observe again.')
 			// A transparent combobox may receive events through its visible selector.
-			const visibleTarget = hit === indexed ? element : hit
+			const visibleTarget =
+				hit === indexed ? element : hit === indexedInput ? clickSurface(indexedInput) : hit
 			return visibleTarget.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })
 		}
 		const visible = validate()
@@ -268,6 +291,7 @@ export async function inputTextElement(
 	text: string,
 	fastClicks = false
 ): Promise<void> {
+	const route = window.location.href
 	const isContentEditable = element.isContentEditable
 	if (!isInputElement(element) && !isTextAreaElement(element) && !isContentEditable) {
 		throw new Error('Element is not an input, textarea, or contenteditable')
@@ -285,6 +309,8 @@ export async function inputTextElement(
 		}
 	}
 
+	// A focus or click handler can navigate and reuse the same field.
+	if (window.location.href !== route) throw new Error('Page changed before typing. Observe again.')
 	if (isContentEditable) {
 		// Contenteditable support (partial)
 		// Not supported:

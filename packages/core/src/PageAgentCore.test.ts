@@ -365,7 +365,7 @@ describe.concurrent('PageAgentCore lifecycle', () => {
 })
 
 describe('Bounded waiting on repeated page observations', () => {
-	function fixture(contents: string[]) {
+	function fixture(contents: string[], maxSteps?: number) {
 		const controller = createPageController()
 		const getState = vi.spyOn(controller, 'getBrowserState')
 		let i = 0
@@ -378,9 +378,29 @@ describe('Bounded waiting on repeated page observations', () => {
 		}))
 		vi.spyOn(controller, 'getLastUpdateTime').mockImplementation(async () => Date.now() - 5000)
 		const fetch = createFetchMock()
-		const agent = createAgent(fetch, { pageController: controller, maxUnchangedWaits: 3 })
+		const agent = createAgent(fetch, { pageController: controller, maxUnchangedWaits: 3, maxSteps })
 		return { agent, fetch, getState }
 	}
+	it.each([1, 11])('limits model calls to %i even when the page changes', async (maxSteps) => {
+		const { agent, fetch, getState } = fixture(
+			Array.from({ length: maxSteps }, (_, i) => `Loading ${i}`),
+			maxSteps
+		)
+		for (let i = 0; i < maxSteps; i++) fetch.mockResolvedValueOnce(waitResponse(1))
+		fetch.mockResolvedValueOnce(doneResponse('Outside the step budget'))
+		const result = await agent.execute('monitor')
+		expect(fetch).toHaveBeenCalledTimes(maxSteps)
+		expect(getState).toHaveBeenCalledTimes(maxSteps)
+		expect(result).toMatchObject({ success: false, data: 'Step count exceeded maximum limit' })
+		expect(agent.status).toBe('error')
+	})
+	it('accepts done on the last allowed step', async () => {
+		const { agent, fetch } = fixture(['Loading', 'Ready'], 2)
+		fetch.mockResolvedValueOnce(waitResponse(1)).mockResolvedValueOnce(doneResponse('Ready'))
+		await expect(agent.execute('check')).resolves.toMatchObject({ success: true, data: 'Ready' })
+		expect(fetch).toHaveBeenCalledTimes(2)
+		expect(agent.status).toBe('completed')
+	})
 	it('reads once more after the third wait but does not spend a fourth call on an unchanged page', async () => {
 		const { agent, fetch, getState } = fixture(['*[0]<button >Ready />', '[0]<button >Ready />'])
 		for (let i = 0; i < 3; i++) fetch.mockResolvedValueOnce(waitResponse(1))

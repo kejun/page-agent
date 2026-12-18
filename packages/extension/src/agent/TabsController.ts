@@ -279,10 +279,30 @@ export class TabsController {
 		return { id: tab.id, windowId: this.windowId, url: tab.url, title: tab.title ?? '' }
 	}
 
+	// Top-frame observations can be newer than tabs.get after pushState or
+	// replaceState. Reconcile only an already tracked current tab. Other
+	// origins must first be confirmed by Chrome, never adopted from a reply.
+	reconcilePage(tabId: number, expected: string, page: { title: string; url: string }): boolean {
+		if (tabId !== this.currentTabId) return false
+		if (
+			page.url !== expected &&
+			(!navigable(expected) ||
+				!navigable(page.url) ||
+				new URL(expected).origin !== new URL(page.url).origin)
+		)
+			return false
+		const tab = this.tabs.find((entry) => entry.id === tabId)
+		if (!tab) return page.url === expected
+		if (tab.url !== expected && tab.url !== page.url) return false
+		tab.url = page.url
+		tab.title = page.title
+		return true
+	}
+
 	async getTabInfo(tabId: number): Promise<{ title: string; url: string }> {
 		// use cached tab info if available
 		const tabMeta = this.tabs.find((t) => t.id === tabId)
-		if (tabMeta && tabMeta.url && tabMeta.title) {
+		if (tabMeta?.url && tabMeta.title !== undefined) {
 			return { title: tabMeta.title, url: tabMeta.url }
 		}
 

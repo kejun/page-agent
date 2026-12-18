@@ -99,6 +99,25 @@ export function guardNestedAction(element: HTMLElement, hit: Element): void {
 	}
 }
 
+/** A searchable Select can expose the same trigger twice. Only the exact
+ * input under the pointer may share the surface. Never choose a sibling. */
+export function selectorInput(surface: HTMLElement): HTMLInputElement | undefined {
+	if (!surface.matches('div.ant-select-selector')) return
+	const actions = surface.querySelectorAll<HTMLElement>(separateAction)
+	if (actions.length !== 1) return
+	const input = actions[0]
+	if (
+		!input.matches(
+			'input[role="combobox"][aria-haspopup="listbox"]:not([data-page-agent-not-interactive])'
+		) ||
+		input.closest(
+			':disabled, [inert], [hidden], [aria-hidden="true"], [aria-disabled="true"], .ant-select-disabled'
+		)
+	)
+		return
+	return input as HTMLInputElement
+}
+
 interface ClickPoint {
 	x: number
 	y: number

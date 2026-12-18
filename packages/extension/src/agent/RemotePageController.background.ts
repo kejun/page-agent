@@ -6,6 +6,7 @@ interface PageControl {
 	payload?: unknown
 	targetTabId: number
 	fastClicks?: boolean
+	snapshotId?: string
 	expectedUrl?: string
 	expectedWindowId?: number
 }
@@ -19,6 +20,7 @@ async function forward(message: PageControl, sender: chrome.runtime.MessageSende
 		type: 'PAGE_CONTROL',
 		action,
 		payload,
+		...(message.snapshotId !== undefined && { snapshotId: message.snapshotId }),
 		...(message.fastClicks === true && { fastClicks: true }),
 	}
 	try {

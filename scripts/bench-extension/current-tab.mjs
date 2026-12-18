@@ -25,6 +25,10 @@ const modes = [
 	'scroll',
 	'save',
 	'cycle',
+	'invalid',
+	'recover',
+	'route',
+	'route-race',
 ]
 const selected = process.argv[2] ?? 'all'
 assert.ok(selected === 'all' || modes.includes(selected), 'Use all or ' + modes.join(', '))
@@ -155,7 +159,11 @@ function modelReply(mode, prompt, round) {
 	const state = snapshot(prompt)
 	const hit = state.match(/\[(\d+)\]\s*<button\b/i)
 	let action
-	if (mode === 'noaction') action = undefined
+	if (mode === 'invalid' || (mode === 'recover' && round === 1)) {
+		// Every response in the 11-step budget can request a different, absent control.
+		const indexes = Array.from(state.matchAll(/\[(\d+)\](?=<)/g), (match) => Number(match[1]))
+		action = { click_element_by_index: { index: Math.max(...indexes) + round } }
+	} else if (mode === 'noaction') action = undefined
 	else if (mode === 'forged' && round > 1) action = { done: { text: fabricated, success: true } }
 	else if (mode === 'mixed')
 		action = { done: { text: answer, success: true, evidence: [answer, fabricated] } }
@@ -221,6 +229,9 @@ async function run(browser, mode) {
 		status: 'complete',
 		url: 'https://app.test/start',
 	}
+	const routeURL = new URL('/details?view=summary#results', current.url).href
+	const routeCase = mode === 'route' || mode === 'route-race'
+	const hitsAfterDelivery = []
 	const tabs = [
 		{ ...current, id: 50, windowId: 7, title: 'Other window', url: 'https://decoy.test/' },
 		{ ...current, id: 66, active: false, title: 'Never touch', url: 'https://inactive.test/' },
@@ -245,9 +256,12 @@ async function run(browser, mode) {
 		groups = []
 	let connected = mode !== 'missing' && mode !== 'reconnect'
 	let clipboardReads = 0
+	const renumber = mode === 'cycle' || mode === 'recover'
 	let indexOffset = 0
 	const [bg, main, ui] = await Promise.all([ctx.newPage(), ctx.newPage(), ctx.newPage()])
 	const pages = [bg, main, ui]
+	// The DOM has changed routes but Chrome's simulated tabs API still returns the old URL.
+	const navigate = () => main.evaluate((url) => history.replaceState(null, '', url), routeURL)
 	const runContent = async () => {
 		for (const file of content) await main.addScriptTag({ path: resolve(root, file) })
 		connected = true
@@ -312,18 +326,28 @@ async function run(browser, mode) {
 		await ctx.exposeBinding('relay', async ({ page }, { tabId, message, options }) => {
 			relays.push({ viaBackground: page === bg, tabId, message, options })
 			if (!connected) throw Error('Could not establish connection. Receiving end does not exist.')
+			if (mode === 'invalid' && message.action === 'get_browser_state') {
+				// Unrelated live updates must not reset the invalid-index budget.
+				await main.evaluate((tick) => {
+					document.querySelector('output').textContent = 'Activity tick ' + tick
+				}, reads.length + 1)
+			}
 			// Simulate fresh indices without changing any other page content. Translate
 			// them back for the real content script. A stale index will not hit the button.
 			const dispatch =
-				mode === 'cycle' && message.action === 'click_element'
+				renumber && message.action === 'click_element'
 					? { ...message, payload: [message.payload[0] - indexOffset] }
 					: message
+			const raceClick = mode === 'route-race' && message.action === 'click_element'
+			if (raceClick && !hitsAfterDelivery.length) await navigate()
 			const reply = await main.evaluate(deliver, {
 				message: dispatch,
 				sender: { id, url: 'chrome-extension://' + id + '/' + manifest.background.service_worker },
 			})
-			if (mode === 'cycle' && message.action === 'get_browser_state') {
+			if (raceClick) hitsAfterDelivery.push(await main.evaluate(() => window.hits ?? 0))
+			if (renumber && message.action === 'get_browser_state') {
 				indexOffset += 10
+				reply.indexes = reply.indexes?.map((id) => id + indexOffset)
 				reply.content = reply.content.replace(
 					/\[(\d+)\](?=<)/g,
 					(_, id) => `[${Number(id) + indexOffset}]`
@@ -388,6 +412,7 @@ async function run(browser, mode) {
 		await bg.addScriptTag({ path: resolve(root, manifest.background.service_worker) })
 		await main.goto(current.url)
 		if (connected) await runContent()
+		if (mode === 'route') await navigate()
 		await ui.goto(panelURL)
 		const button = (name) => ui.getByRole('button', { name, exact: true })
 		await button('设置').waitFor()
@@ -416,7 +441,7 @@ async function run(browser, mode) {
 			calls.every(
 				(t) =>
 					t.includes('UNIQUE_ACTIVE_8Z') &&
-					t.includes(current.url) &&
+					(routeCase || t.includes(current.url)) &&
 					!t.includes('decoy.test') &&
 					!t.includes('inactive.test') &&
 					!t.includes('NaN seconds')
@@ -436,7 +461,64 @@ async function run(browser, mode) {
 		}
 		if (mode === 'pinned') assert.equal(groups.length, 0)
 		assert.ok(!relays.some((r) => r.message.action === 'get_last_update_time'))
-		if (mode === 'scroll') {
+		if (mode === 'invalid') {
+			assert.equal(calls.length, 2)
+			assert.ok(transcript.includes('连续两次无法定位控件'))
+			for (const [i, prompt] of calls.entries()) {
+				const state = snapshot(prompt)
+				assert.ok(state.includes('Activity tick ' + (i + 1)))
+				const currentIndex = state.match(/\[(\d+)\]<button/)[1]
+				if (i === 0) assert.ok(!state.includes('Valid control indexes:'))
+				else {
+					assert.ok(state.includes(`Valid control indexes: ${currentIndex}`))
+					assert.ok(prompt.includes('❌ Invalid control index'))
+				}
+			}
+			assert.equal(clicks.length, 0)
+			assert.equal(hits, 0)
+			assert.ok(!transcript.includes('已完成'))
+		} else if (mode === 'recover') {
+			assert.equal(calls.length, 3)
+			assert.equal(reads.length, 3)
+			const [initial, refreshed] = calls
+				.slice(0, 2)
+				.map((prompt) => Number(snapshot(prompt).match(/\[(\d+)\]<button/)[1]))
+			assert.notEqual(initial, refreshed)
+			assert.ok(calls[1].includes(`❌ Invalid control index [${initial + 1}]`))
+			assert.ok(!snapshot(calls[0]).includes('Valid control indexes:'))
+			assert.ok(snapshot(calls[1]).includes(`Valid control indexes: ${refreshed}`))
+			assert.ok(!snapshot(calls[2]).includes('Valid control indexes:'))
+			assert.deepEqual(reads[1].reply.indexes, [refreshed])
+			assert.deepEqual(
+				clicks.map((r) => r.message.payload[0]),
+				[refreshed]
+			)
+			assert.equal(hits, 1)
+			assert.ok(!snapshot(calls[1]).includes(answer) && snapshot(calls[2]).includes(answer))
+			assert.ok(transcript.includes(answer) && transcript.includes('已完成'))
+		} else if (routeCase) {
+			const raced = mode === 'route-race'
+			if (raced) {
+				assert.deepEqual(hitsAfterDelivery, [0, 1])
+				assert.ok(calls[1].includes('❌ Page changed after observation.'))
+			}
+			assert.equal(calls.length, raced ? 3 : 2)
+			assert.equal(reads.length, calls.length)
+			for (const [i, prompt] of calls.entries()) {
+				const observedURL = raced && i === 0 ? current.url : routeURL
+				assert.equal(reads[i].reply.url, observedURL)
+				assert.equal(typeof reads[i].reply.snapshotId, 'string')
+				assert.ok(!prompt.includes(reads[i].reply.snapshotId))
+				assert.ok(!prompt.includes('❌ Invalid control index'))
+				const state = snapshot(prompt)
+				assert.ok(state.includes(`| ${current.id} | ${observedURL} |`), 'Wrong current tab URL')
+				assert.ok(state.includes(`Current Page: [${current.title}](${observedURL})`))
+				assert.equal(state.includes(answer), i === calls.length - 1)
+			}
+			assert.equal(clicks.length, raced ? 2 : 1)
+			assert.equal(hits, 1)
+			assert.ok(transcript.includes(answer) && transcript.includes('已完成'))
+		} else if (mode === 'scroll') {
 			assert.equal(calls.length, 2)
 			assert.equal(reads.length, 2)
 			const before = snapshot(calls[0])
