@@ -17,6 +17,7 @@ import {
 import * as dom from './dom'
 import type { FlatDomTree, InteractiveElementDomNode } from './dom/dom_tree/type'
 import { getPageInfo } from './dom/getPageInfo'
+import { type RowSnapshot, checkRow, snapshotRow } from './dropdown'
 import { patchReact } from './patches/react'
 import { isAnchorElement } from './utils'
 
@@ -68,6 +69,7 @@ export class PageController extends EventTarget {
 	 * Corresponds to DOMState.selector_map in browser-use
 	 */
 	private selectorMap = new Map<number, InteractiveElementDomNode>()
+	private dropdownRows = new Map<number, RowSnapshot>()
 
 	/** Index -> element text description mapping */
 	private elementTextMap = new Map<number, string>()
@@ -203,6 +205,11 @@ export class PageController extends EventTarget {
 
 		this.selectorMap.clear()
 		this.selectorMap = dom.getSelectorMap(this.flatTree)
+		this.dropdownRows.clear()
+		for (const [index, node] of this.selectorMap) {
+			const snapshot = snapshotRow(node.ref)
+			if (snapshot) this.dropdownRows.set(index, snapshot)
+		}
 
 		this.elementTextMap.clear()
 		this.elementTextMap = dom.getElementTextMap(this.simplifiedHTML)
@@ -248,6 +255,8 @@ export class PageController extends EventTarget {
 			this.assertIndexed()
 			const element = getElementByIndex(this.selectorMap, index)
 			const elemText = this.elementTextMap.get(index)
+			const observed = this.dropdownRows.get(index)
+			if (observed) checkRow(element, observed)
 			await clickElement(element, fastClicks)
 
 			// Handle links that open in new tabs
@@ -429,6 +438,7 @@ export class PageController extends EventTarget {
 	dispose(): void {
 		dom.cleanUpHighlights()
 		this.flatTree = null
+		this.dropdownRows.clear()
 		this.selectorMap.clear()
 		this.elementTextMap.clear()
 		this.simplifiedHTML = '<EMPTY>'

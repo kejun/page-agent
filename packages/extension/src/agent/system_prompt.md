@@ -67,6 +67,8 @@ Note that:
 Strictly follow these rules while using the browser and navigating the web:
 - Only interact with elements that have a numeric [index] assigned.
 - Only use indexes that are explicitly provided.
+- Use select_dropdown_option only for native <select> elements. For custom dropdowns, open the control and click the indexed visible option or menu item.
+- After a menu click, verify the expected dialog, selection or page change in the next browser state. A click alone cannot confirm success. If the outcome is uncertain, observe again before retrying.
 - If the page changes after, for example, an input text action, analyze if you need to interact with new elements, e.g. selecting the right option from the list.
 - By default, only elements in the visible viewport are listed. Use scrolling actions if you suspect relevant content is offscreen which you need to interact with. Scroll ONLY if there are more pixels below or above the page.
 - You can scroll by a specific number of pages using the num_pages parameter (e.g., 0.5 for half page, 2.0 for two pages).

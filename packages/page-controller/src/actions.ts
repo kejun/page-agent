@@ -3,6 +3,7 @@
  * All rights reserved.
  */
 import type { InteractiveElementDomNode } from './dom/dom_tree/type'
+import { checkRow, clickSurface, dropdownPoint, guardDropdownHit, snapshotRow } from './dropdown'
 import {
 	clickPointer,
 	disablePassThrough,
@@ -43,13 +44,21 @@ export function getElementByIndex(
 
 let lastClickedElement: HTMLElement | null = null
 
-function blurLastClickedElement() {
+function leaveLastClickedElement(next: HTMLElement, preserveFocus: boolean) {
 	if (lastClickedElement) {
-		lastClickedElement.dispatchEvent(new PointerEvent('pointerout', { bubbles: true }))
-		lastClickedElement.dispatchEvent(new PointerEvent('pointerleave', { bubbles: false }))
-		lastClickedElement.dispatchEvent(new MouseEvent('mouseout', { bubbles: true }))
-		lastClickedElement.dispatchEvent(new MouseEvent('mouseleave', { bubbles: false }))
-		lastClickedElement.blur()
+		const relatedTarget = next
+		lastClickedElement.dispatchEvent(
+			new PointerEvent('pointerout', { bubbles: true, relatedTarget })
+		)
+		lastClickedElement.dispatchEvent(
+			new PointerEvent('pointerleave', { bubbles: false, relatedTarget })
+		)
+		lastClickedElement.dispatchEvent(new MouseEvent('mouseout', { bubbles: true, relatedTarget }))
+		lastClickedElement.dispatchEvent(
+			new MouseEvent('mouseleave', { bubbles: false, relatedTarget })
+		)
+		// Blur can close a menu or replace its options before the press is delivered.
+		if (!preserveFocus) lastClickedElement.blur()
 		lastClickedElement = null
 	}
 }
@@ -97,45 +106,59 @@ function checkedHit(element: Element, x: number, y: number): Element {
  * @private Internal method, subject to change at any time.
  */
 export async function clickElement(element: HTMLElement, fastClicks = false): Promise<void> {
-	blurLastClickedElement()
-
-	if (!fastClicks) lastClickedElement = element
-
+	const indexed = element
+	const row = snapshotRow(element)
+	if (row) checkRow(element, row)
+	element = clickSurface(element)
+	if (!row) leaveLastClickedElement(element, false)
 	await scrollIntoViewIfNeeded(element)
 	const frame = element.ownerDocument.defaultView?.frameElement
 	if (frame) await scrollIntoViewIfNeeded(frame)
 
 	const rect = element.getBoundingClientRect()
-	const x = rect.left + rect.width / 2
-	const y = rect.top + rect.height / 2
+	const point = row && dropdownPoint(element, rect)
+	const x = point?.x ?? rect.left + rect.width / 2
+	const y = point?.y ?? rect.top + rect.height / 2
 
 	await movePointerToElement(element, x, y, fastClicks)
 	await clickPointer()
+	if (!fastClicks) await waitFor(0.1)
 
-	if (fastClicks) {
-		await enablePassThrough()
-		try {
-			const hit = checkedHit(element, x, y)
-			lastClickedElement = element
-			dispatchClick(element, hit, x, y, true)
-		} finally {
-			await disablePassThrough()
-		}
-		return
-	}
-
-	await waitFor(0.1)
-
-	// Hit-test to find the deepest element at click coordinates, matching
-	// real browser behavior where events target the innermost element.
-	// @note This may hit a element in the blacklist
-	// TODO: This is a temporary workaround. Should have been handled during dom extraction.
-	const doc = element.ownerDocument
+	// Defer leaving a hover-triggered menu until the pointer reaches the next row.
+	if (row) leaveLastClickedElement(element, true)
+	const dropdown = !!row || element !== indexed
+	const guarded = fastClicks || dropdown
 	await enablePassThrough()
-	const hitTarget = doc.elementFromPoint(x, y)
-	await disablePassThrough()
-	dispatchClick(element, hitTarget, x, y, false)
-	await waitFor(0.2)
+	try {
+		if (row) checkRow(element, row)
+		const hit = guarded ? checkedHit(element, x, y) : element.ownerDocument.elementFromPoint(x, y)
+		const validate = () => {
+			if (row) checkRow(element, row)
+			// The input itself may receive events through its visible selector.
+			if (element !== indexed && clickSurface(indexed) !== element)
+				throw new Error('Dropdown trigger changed. Observe again.')
+			if (dropdown && hit !== indexed) guardDropdownHit(element, hit)
+			if (point && (!hit || !point.label.contains(hit)))
+				throw new Error('Dropdown label moved or is covered. Observe the menu again.')
+		}
+		validate()
+		lastClickedElement = element
+		dispatchClick(
+			element,
+			hit,
+			x,
+			y,
+			guarded
+				? () => {
+						validate()
+						return checkedHit(element, x, y) === hit
+					}
+				: undefined
+		)
+	} finally {
+		await disablePassThrough()
+	}
+	if (!fastClicks) await waitFor(0.2)
 }
 
 function dispatchClick(
@@ -143,7 +166,7 @@ function dispatchClick(
 	hitTarget: Element | null,
 	x: number,
 	y: number,
-	fastClicks: boolean
+	stillTarget?: () => boolean
 ): void {
 	const target =
 		hitTarget instanceof HTMLElement && element.contains(hitTarget) ? hitTarget : element
@@ -164,18 +187,16 @@ function dispatchClick(
 	target.dispatchEvent(new MouseEvent('mouseenter', { ...mouseOpts, bubbles: false }))
 
 	// Hover and focus handlers can open an overlay or replace the indexed node.
-	if (fastClicks && checkedHit(element, x, y) !== hitTarget) {
+	if (stillTarget && !stillTarget()) {
 		throw new Error('Click target changed on hover')
 	}
 
 	// Press
-	target.dispatchEvent(new PointerEvent('pointerdown', pointerOpts))
-	target.dispatchEvent(new MouseEvent('mousedown', mouseOpts))
+	const pointerAllowed = target.dispatchEvent(new PointerEvent('pointerdown', pointerOpts))
+	const mouseAllowed = target.dispatchEvent(new MouseEvent('mousedown', mouseOpts))
 
-	// Focus is not part of the standard pointer/mouse event sequence
-	// "undefined and varies between user agents".
-	// We focus the original element (nearest focusable ancestor), not the hit-test target, matching browser behavior.
-	element.focus({ preventScroll: true })
+	// A combobox list can cancel mousedown to retain the search field's focus.
+	if (pointerAllowed && mouseAllowed) element.focus({ preventScroll: true })
 
 	// Release
 	target.dispatchEvent(new PointerEvent('pointerup', pointerOpts))
@@ -183,7 +204,7 @@ function dispatchClick(
 
 	// Click — activation behavior (navigation, form submit, etc.) triggers
 	// via bubbling from target up to the interactive ancestor.
-	if (fastClicks && checkedHit(element, x, y) !== hitTarget) {
+	if (stillTarget && !stillTarget()) {
 		throw new Error('Click target changed before activation')
 	}
 	target.click()

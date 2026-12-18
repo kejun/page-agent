@@ -70,7 +70,7 @@ export function initPageController() {
 				// Use the same indexed controller for both modes. Do not mutate its
 				// config or let extra positional payload arguments opt in.
 				const click = () => pc.clickElement(payload?.[0], fastClicks)
-				result = fastClicks ? withClickSettlement(click) : click()
+				result = withClickSettlement(click, fastClicks)
 				break
 			}
 			case 'input_text':
