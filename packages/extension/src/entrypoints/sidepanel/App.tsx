@@ -198,15 +198,15 @@ function Panel({ agent }: { agent: ReturnType<typeof useAgent> }) {
 				{!last ? (
 					<EmptyState selected={tabs.length} onDraft={(task) => compose(task, tabs)} />
 				) : (
-					<div className="mx-auto max-w-xl space-y-5 px-4 pt-3 pb-5">
+					<div className="mx-auto max-w-xl space-y-5 px-4 pt-3 pb-5 text-message wrap-anywhere">
 						<div
 							dir="auto"
-							className="ml-auto w-fit max-w-[93%] whitespace-pre-wrap break-words rounded-2xl rounded-tr-sm bg-brand-50 px-3.5 py-2.5 text-[13px] leading-relaxed text-brand-950 dark:bg-brand-950 dark:text-brand-100"
+							className="ml-auto w-fit max-w-[93%] whitespace-pre-wrap rounded-2xl rounded-tr-sm bg-brand-50 px-3.5 py-2.5 leading-relaxed text-brand-950 dark:bg-brand-950 dark:text-brand-100"
 						>
 							{last.tabs.length > 0 && (
 								<div
 									title={last.tabs.map((tab) => tab.title).join(' · ')}
-									className="mb-1 text-xs font-medium text-brand dark:text-brand-300 truncate"
+									className="mb-1 font-medium text-brand dark:text-brand-300 truncate"
 								>
 									{last.tabs.length === 1
 										? last.tabs[0].title
@@ -227,10 +227,7 @@ function Panel({ agent }: { agent: ReturnType<typeof useAgent> }) {
 								<TaskEvents history={history} />
 								{activity && <ActivityCard activity={activity} />}
 								{running && !activity && (
-									<p
-										role="status"
-										className="flex gap-2 items-center text-xs text-muted-foreground"
-									>
+									<p role="status" className="flex gap-2 items-center text-muted-foreground">
 										<span className="size-2 rounded-full bg-brand animate-pulse" />
 										{t('Working…', '正在执行…')}
 									</p>
@@ -266,7 +263,7 @@ function Panel({ agent }: { agent: ReturnType<typeof useAgent> }) {
 			</main>
 			<footer className="relative mx-auto w-full max-w-xl shrink-0 px-3.5 pb-3.5 pt-2">
 				{warning && (
-					<p role="alert" className="mb-2 text-xs text-amber-700 dark:text-amber-300">
+					<p role="alert" className="mb-2 text-message text-amber-700 dark:text-amber-300">
 						{warning}
 					</p>
 				)}

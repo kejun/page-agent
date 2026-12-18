@@ -111,7 +111,7 @@ function Excerpt({ text, query }: { text: string; query?: string }) {
 	const end = expanded ? text.length : Math.max(240, at + term.length + 128)
 	return (
 		<div className="space-y-1">
-			<p dir="auto" className="break-words leading-relaxed max-h-44 overflow-auto text-[13px]">
+			<p dir="auto" className="wrap-anywhere leading-relaxed max-h-44 overflow-y-auto">
 				{start > 0 && '…'}
 				{at < 0 ? (
 					text.slice(start, end)
@@ -149,7 +149,7 @@ function Steps({ plan }: { plan: Plan }) {
 		expand: t('Expand', '展开'),
 	}
 	return (
-		<div className="break-words leading-relaxed">
+		<div className="wrap-anywhere leading-relaxed">
 			{plan.steps
 				.map((step) => labels[step.action] + ' ' + (step.target || t('page', '正文')))
 				.join(' → ')}
@@ -210,12 +210,12 @@ export function WorkflowResults({
 	}
 	return (
 		<section aria-label={t('Task results', '任务结果')} data-phase={phase} className="space-y-3">
-			<div role="status" className="flex items-center gap-2 text-[13px] font-medium">
+			<div role="status" className="flex items-center gap-2 font-medium">
 				{pending ? icon.running : phase === 'partial' ? icon.failed : icon[phase]}
 				{status[phase]}
 			</div>
 			{showProblem ? (
-				<div className="space-y-2 rounded-xl border bg-muted/40 p-3 text-[13px]">
+				<div className="space-y-2 rounded-xl border bg-muted/40 p-3">
 					<p>{taskMessage(p.message, zh)}</p>
 					{/provider|planner|model|chat|non-demo/i.test(p.message) && (
 						<Button size="sm" variant="outline" onClick={onSettings}>
@@ -229,14 +229,14 @@ export function WorkflowResults({
 					const link = preview?.target?.href
 					const plan = lane.plan ?? p.plan
 					return (
-						<article key={i} className="rounded-xl border bg-card p-3.5 space-y-2 text-[13px]">
+						<article key={i} className="rounded-xl border bg-card p-3.5 space-y-2">
 							<div className="flex gap-2 items-center">
 								{(total > 1 || pending) && <span className="shrink-0">{icon[lane.status]}</span>}
 								<span className="min-w-0 flex-1 truncate font-medium" title={lane.title}>
 									{lane.title}
 								</span>
 								{pending && plan && (
-									<span className="text-muted-foreground text-xs tabular-nums">
+									<span className="text-muted-foreground tabular-nums">
 										{lane.current}/{plan.steps.length}
 									</span>
 								)}
@@ -269,12 +269,12 @@ export function WorkflowResults({
 							{lane.text ? (
 								<Excerpt text={lane.text} query={plan?.steps.at(-1)?.target} />
 							) : (
-								<p className="break-words text-muted-foreground">
+								<p className="wrap-anywhere text-muted-foreground">
 									{taskMessage(preview?.message ?? lane.message, zh)}
 								</p>
 							)}
 							{link && !preview?.opened && (
-								<label className="flex cursor-pointer items-start gap-2 break-all text-xs leading-relaxed">
+								<label className="flex cursor-pointer items-start gap-2 wrap-anywhere leading-relaxed">
 									<input
 										className="mt-0.5 size-3.5 shrink-0"
 										type="checkbox"
@@ -288,7 +288,9 @@ export function WorkflowResults({
 											)
 										}
 									/>
-									<bdi dir="ltr">{link}</bdi>
+									<bdi dir="ltr" className="min-w-0">
+										{link}
+									</bdi>
 								</label>
 							)}
 						</article>
@@ -297,7 +299,7 @@ export function WorkflowResults({
 			)}
 			{previews.length > 0 && (
 				<div className="flex flex-wrap items-center justify-between gap-2">
-					<p className="text-xs text-muted-foreground">
+					<p className="text-muted-foreground">
 						{t('Select links to open within 60s.', '请在 60 秒内勾选要打开的链接。')}
 					</p>
 					<Button
@@ -319,25 +321,21 @@ export function WorkflowResults({
 					</Button>
 				</div>
 			)}
-			{issue && (
-				<p role="alert" className="text-xs">
-					{issue}
-				</p>
-			)}
+			{issue && <p role="alert">{issue}</p>}
 			{p.lookupProblem && (
-				<p className="text-xs text-muted-foreground">
+				<p className="text-muted-foreground">
 					{t(
 						'Jev task matching failed. Check your settings.',
 						'Jev 未能匹配历史任务，请检查设置。'
 					)}
 				</p>
 			)}
-			<details className="group text-xs text-muted-foreground">
+			<details className="group wrap-anywhere text-muted-foreground">
 				<summary className="flex items-center gap-1.5 rounded-md py-1.5 list-none hover:text-foreground">
 					{t('Run details', '执行详情')} <ChevronDown className="size-3.5 group-open:rotate-180" />
 				</summary>
 				<div className="mt-1 space-y-2 rounded-xl bg-muted/60 p-3">
-					<div className="flex justify-between gap-1">
+					<div className="flex flex-wrap justify-between gap-1">
 						<span>{p.route && routes[p.route]}</span>
 						<span>{p.ms} ms</span>
 					</div>

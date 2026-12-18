@@ -276,7 +276,7 @@ export function ConfigPanel({ config, jev, jevError, onSave, onClose, onClear }:
 				</Button>
 				<h1 className="text-[15px] font-semibold">{t('Settings', '设置')}</h1>
 			</header>
-			<div className="min-h-0 flex-1 overflow-auto">
+			<div className="relative min-h-0 flex-1 overflow-y-auto">
 				<div className="mx-auto max-w-xl px-5">
 					<section className="space-y-3 border-b py-5">
 						<h2 className="flex items-center gap-2 text-[14px] font-semibold">

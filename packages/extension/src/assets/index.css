@@ -4,6 +4,8 @@
 @custom-variant dark (&:is(.dark *));
 
 @theme {
+	--text-message: 14px;
+	--text-message--line-height: 1.5;
 	--color-brand: #0d6cf2;
 	--color-brand-50: #ecf5ff;
 	--color-brand-100: #dbecff;

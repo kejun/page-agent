@@ -113,14 +113,17 @@ export default function App() {
 						<div className="text-[10px] text-muted-foreground uppercase tracking-wide">
 							Current Task
 						</div>
-						<div className="text-sm font-medium truncate" title={currentTask}>
+						<div className="text-message font-medium truncate" title={currentTask}>
 							{currentTask}
 						</div>
 					</div>
 				)}
 
 				{/* Event stream */}
-				<div ref={historyRef} className="flex-1 overflow-y-auto p-5 space-y-2">
+				<div
+					ref={historyRef}
+					className="flex-1 overflow-y-auto p-5 space-y-2 text-message wrap-anywhere"
+				>
 					{!currentTask && history.length === 0 && !isRunning && (
 						<div className="flex flex-col items-center justify-center h-full text-muted-foreground gap-3">
 							<WsIcon className="size-10 opacity-30" />

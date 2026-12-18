@@ -152,7 +152,7 @@ export function HistoryList({
 									type="button"
 									onClick={() => onSelect(session.id)}
 									title={session.task}
-									className="block w-full text-left text-[13px] font-medium leading-5 hover:text-brand dark:hover:text-brand-400 cursor-pointer after:absolute after:inset-0"
+									className="block w-full text-left text-message font-medium leading-5 hover:text-brand dark:hover:text-brand-400 cursor-pointer after:absolute after:inset-0"
 								>
 									<span className="line-clamp-2 wrap-anywhere" dir="auto">
 										{session.task}

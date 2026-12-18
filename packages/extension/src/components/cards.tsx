@@ -112,7 +112,10 @@ function RawSection({ rawRequest, rawResponse }: { rawRequest?: unknown; rawResp
 						{user && <CopyButton text={user} label={t('Copy User', '复制用户提示')} />}
 						<CopyButton text={content} label={t('Copy', '复制')} />
 					</div>
-					<pre dir="ltr" className="max-h-60 overflow-auto text-[11px] text-foreground/80">
+					<pre
+						dir="ltr"
+						className="max-h-60 max-w-full overflow-y-auto whitespace-pre-wrap wrap-anywhere text-foreground/80"
+					>
 						{content}
 					</pre>
 				</div>
@@ -123,12 +126,12 @@ function RawSection({ rawRequest, rawResponse }: { rawRequest?: unknown; rawResp
 
 function Disclosure({ label, children }: { label: ReactNode; children: ReactNode }) {
 	return (
-		<details className="min-w-0 text-xs [&[open]>summary>svg]:rotate-90">
+		<details className="min-w-0 [&[open]>summary>svg]:rotate-90">
 			<summary className="flex cursor-pointer list-none items-center gap-1.5 min-h-7 rounded-md text-muted-foreground hover:text-foreground [&::-webkit-details-marker]:hidden">
 				<ChevronRight className="size-3.5 shrink-0 transition-transform" />
 				<span className="truncate">{label}</span>
 			</summary>
-			<div className="mt-1 ml-1.5 space-y-2 border-l pl-3 text-xs leading-relaxed whitespace-pre-wrap wrap-anywhere">
+			<div className="mt-1 ml-1.5 space-y-2 border-l pl-3 leading-relaxed whitespace-pre-wrap wrap-anywhere">
 				{children}
 			</div>
 		</details>
@@ -154,7 +157,7 @@ function StepCard({ event }: { event: AgentStepEvent }) {
 		>
 			{!final && (
 				<>
-					<code dir="ltr" className="block text-[11px] text-muted-foreground">
+					<code dir="ltr" className="block text-muted-foreground">
 						{action.name} {JSON.stringify(action.input)}
 					</code>
 					{action.output && !action.output.startsWith('❌') && <p dir="auto">{action.output}</p>}
@@ -170,7 +173,7 @@ function StepCard({ event }: { event: AgentStepEvent }) {
 		if (!action.output?.startsWith('❌')) return details
 		return (
 			<div className="space-y-1 rounded-lg bg-amber-50 px-3 py-2 dark:bg-amber-950/30">
-				<p className="text-xs leading-5 wrap-anywhere text-amber-900 dark:text-amber-200">
+				<p className="leading-5 wrap-anywhere text-amber-900 dark:text-amber-200">
 					{action.output.slice('❌'.length).trim()}
 				</p>
 				{details}
@@ -179,10 +182,10 @@ function StepCard({ event }: { event: AgentStepEvent }) {
 	}
 	return (
 		<article className="space-y-2 py-1.5">
-			<div className="flex items-center justify-between gap-2">
+			<div className="flex flex-wrap items-center justify-between gap-2">
 				<div
 					className={cn(
-						'flex items-center gap-1.5 text-xs font-medium',
+						'flex items-center gap-1.5 font-medium',
 						success ? 'text-brand dark:text-brand-400' : 'text-red-700 dark:text-red-400'
 					)}
 				>
@@ -191,7 +194,7 @@ function StepCard({ event }: { event: AgentStepEvent }) {
 				</div>
 				{text && <CopyButton key={text} text={text} label={t('Copy answer', '复制回答')} />}
 			</div>
-			<p dir="auto" className="whitespace-pre-wrap wrap-anywhere text-sm leading-6 text-foreground">
+			<p dir="auto" className="whitespace-pre-wrap wrap-anywhere leading-6 text-foreground">
 				{text}
 			</p>
 			{(reflection?.evaluation_previous_goal ||
@@ -217,14 +220,14 @@ export function EventCard({ event }: { event: HistoricalEvent }) {
 			)
 		case 'user_takeover':
 			return (
-				<p className="flex items-center gap-2 text-xs text-muted-foreground">
+				<p className="flex items-center gap-2 text-muted-foreground">
 					<Hand className="size-3.5" />
 					{t('You took over', '已由你接管')}
 				</p>
 			)
 		case 'retry':
 			return (
-				<div className="flex items-start gap-2 text-xs leading-relaxed text-amber-800 dark:text-amber-300">
+				<div className="flex items-start gap-2 leading-relaxed text-amber-800 dark:text-amber-300">
 					<RefreshCw className="size-3.5 shrink-0 mt-0.5" />
 					<span className="wrap-anywhere">
 						{t('Retrying', '正在重试')} ({event.attempt}/{event.maxAttempts}) · {event.message}
@@ -236,7 +239,7 @@ export function EventCard({ event }: { event: HistoricalEvent }) {
 				<div role="alert" className="rounded-lg bg-red-50 dark:bg-red-950/30 p-3 space-y-2">
 					<div className="flex gap-2 items-start text-red-700 dark:text-red-300">
 						<CircleAlert className="size-4 shrink-0 mt-0.5" />
-						<span className="text-[13px] leading-5 wrap-anywhere">
+						<span className="leading-5 wrap-anywhere">
 							{event.message === 'Task aborted' ? t('Task stopped', '任务已停止') : event.message}
 						</span>
 					</div>
@@ -313,7 +316,7 @@ export function ActivityCard({ activity }: { activity: AgentActivity }) {
 		<div
 			role="status"
 			className={cn(
-				'flex items-center gap-2 py-1 text-[13px] text-brand dark:text-brand-400',
+				'flex items-center gap-2 py-1 text-brand dark:text-brand-400',
 				activity.type === 'error' && 'text-red-700 dark:text-red-300'
 			)}
 		>

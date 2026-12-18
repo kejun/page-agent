@@ -83,7 +83,7 @@ export function HistoryDetail({
 					</>
 				)}
 			</header>
-			<div className="flex-1 overflow-y-auto p-4 space-y-3">
+			<div className="flex-1 overflow-y-auto p-4 space-y-3 text-message wrap-anywhere">
 				{error && (
 					<p role="alert" className="text-sm text-red-700 dark:text-red-300">
 						{t('Could not access this local history entry.', '无法访问这条本地历史记录。')}
@@ -98,7 +98,7 @@ export function HistoryDetail({
 					<>
 						<p
 							dir="auto"
-							className="ml-auto w-fit max-w-[92%] rounded-2xl rounded-br-md bg-muted px-3.5 py-2.5 text-sm leading-relaxed whitespace-pre-wrap wrap-anywhere"
+							className="ml-auto w-fit max-w-[92%] rounded-2xl rounded-br-md bg-muted px-3.5 py-2.5 leading-relaxed whitespace-pre-wrap wrap-anywhere"
 						>
 							{session.task}
 						</p>

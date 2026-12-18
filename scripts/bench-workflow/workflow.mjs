@@ -72,13 +72,24 @@ try {
 		assert.deepEqual(counts, { llm, jev, reused })
 		const details = section.locator('summary').filter({ hasText: 'Run details' })
 		assert.equal(await details.evaluate((node) => node.closest('details').open), false)
-		assert.ok(await main.getByText(instruction, { exact: true }).isVisible())
+		const request = main.getByText(instruction, { exact: true })
+		assert.ok(await request.isVisible())
+		if (!rows.length) {
+			const excerpts = section.locator('article p').filter({ hasText: 'Monthly' })
+			assert.equal(await excerpts.count(), 3)
+			for (const field of [request, ...(await excerpts.all())])
+				assert.equal(await field.evaluate((node) => getComputedStyle(node).fontSize), '14px')
+		}
 		if (process.env.SCREENSHOT_DIR)
 			await panel.screenshot({
 				path: resolve(process.env.SCREENSHOT_DIR, name + '.png'),
 				animations: 'disabled',
 			})
 		await details.click()
+		assert.ok(
+			await main.evaluate((node) => node.scrollWidth <= node.clientWidth),
+			'Message stream must fit the panel'
+		)
 		assert.equal(await details.evaluate((node) => node.closest('details').open), true)
 		const text = await section.innerText()
 		assert.ok(text.includes('LLM ' + counts.llm))
