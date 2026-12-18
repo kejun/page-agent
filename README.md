@@ -1,6 +1,6 @@
 # Page Agent
 
-> **Research fork** · [Try the Parallel extension](docs/parallel-jev.md) with local target matching, opt-in Jev choices, concurrent tab reads and guarded fast clicks. The store badge below links to the upstream extension.
+> **Research fork** · [Run one instruction across tabs](docs/one-command.md) with local planning, verified replay and optional Jev matching. [Manual Parallel and fast clicks](docs/parallel-jev.md) are also available. The store badge below links to the upstream extension.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="https://page-agent.github.io/assets/readme/banner-dark.png">
