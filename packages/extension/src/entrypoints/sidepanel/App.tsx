@@ -1,9 +1,10 @@
-import { History, Send, Settings, Square } from 'lucide-react'
+import { History, Layers, Send, Settings, Square } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
 
 import { ConfigPanel } from '@/components/ConfigPanel'
 import { HistoryDetail } from '@/components/HistoryDetail'
 import { HistoryList } from '@/components/HistoryList'
+import { ParallelPanel } from '@/components/ParallelPanel'
 import { ActivityCard, EventCard } from '@/components/cards'
 import { EmptyState, Logo, MotionOverlay, StatusDot } from '@/components/misc'
 import { Button } from '@/components/ui/button'
@@ -19,6 +20,7 @@ import { useAgent } from '../../agent/useAgent'
 
 type View =
 	| { name: 'chat' }
+	| { name: 'parallel' }
 	| { name: 'config' }
 	| { name: 'history' }
 	| { name: 'history-detail'; sessionId: string }
@@ -93,6 +95,10 @@ export default function App() {
 
 	// --- View routing ---
 
+	if (view.name === 'parallel') {
+		return <ParallelPanel onBack={() => setView({ name: 'chat' })} />
+	}
+
 	if (view.name === 'config') {
 		return (
 			<ConfigPanel
@@ -142,6 +148,16 @@ export default function App() {
 				</div>
 				<div className="flex items-center gap-1">
 					<StatusDot status={status} />
+					<Button
+						variant="ghost"
+						size="sm"
+						className="px-1.5 text-xs gap-1"
+						disabled={isRunning}
+						onClick={() => setView({ name: 'parallel' })}
+					>
+						<Layers className="size-3.5" />
+						Parallel
+					</Button>
 					<Button
 						variant="ghost"
 						size="icon-sm"
