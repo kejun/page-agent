@@ -295,11 +295,12 @@ export function flatTreeToString(
 	setParentReferences(rootNode)
 
 	// Helper to check if text node has parent with highlight index
-	const hasParentWithHighlightIndex = (node: TreeNode): boolean => {
+	const belongsToControl = (node: TreeNode): boolean => {
 		let current = node.parent
 		while (current) {
 			if (current.type === 'element' && current.highlightIndex !== undefined) {
-				return true
+				// The index of a scroll pane describes where to scroll, not what to click.
+				return !current.extra?.scrollable
 			}
 			current = current.parent
 		}
@@ -323,11 +324,18 @@ export function flatTreeToString(
 			if (node.highlightIndex !== undefined) {
 				nextDepth += 1
 
-				const text = getAllTextTillNextClickableElement(node)
+				const text =
+					node.extra?.scrollable || node.extra?.hoverOnly
+						? ''
+						: getAllTextTillNextClickableElement(node)
 				let attributesHtmlStr = ''
 
 				if (includeAttrs.length > 0 && node.attributes) {
 					const attributesToInclude = matchAttributes(node.attributes, includeAttrs)
+					// Reserved capabilities must come from the extractor, even with a data-* filter.
+					delete attributesToInclude['data-hover-only']
+					delete attributesToInclude['data-scrollable']
+					if (node.extra?.hoverOnly) delete attributesToInclude.value
 
 					// Remove duplicate values (for attributes longer than 5 chars)
 					const keys = Object.keys(attributesToInclude)
@@ -388,6 +396,7 @@ export function flatTreeToString(
 				 * @edit scrollable 数据
 				 */
 				if (node.extra) {
+					if (node.extra.hoverOnly) line += ' data-hover-only="true"'
 					if (node.extra.scrollable) {
 						let scrollDataText = ''
 						if (node.extra.scrollData?.left)
@@ -442,7 +451,7 @@ export function flatTreeToString(
 			}
 		} else if (node.type === 'text') {
 			// Add text only if it doesn't have a highlighted parent
-			if (hasParentWithHighlightIndex(node)) {
+			if (!node.isVisible || belongsToControl(node)) {
 				return
 			}
 
@@ -480,7 +489,7 @@ export const getAllTextTillNextClickableElement = (node: TreeNode, maxDepth = -1
 			return
 		}
 
-		if (currentNode.type === 'text' && currentNode.text) {
+		if (currentNode.type === 'text' && currentNode.isVisible && currentNode.text) {
 			textParts.push(currentNode.text)
 		} else if (currentNode.type === 'element') {
 			for (const child of currentNode.children) {

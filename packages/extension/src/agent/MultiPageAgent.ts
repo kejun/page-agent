@@ -1,7 +1,9 @@
 import { type AgentConfig, PageAgentCore } from '@page-agent/core'
+import * as z from 'zod/v4'
 
 import { RemotePageController } from './RemotePageController'
 import { TabsController } from './TabsController'
+import { ObservedPages, completionTool } from './completion'
 import { createReadTabsTool, supportsParallelReads } from './parallel/readTabs'
 import SYSTEM_PROMPT from './system_prompt.md?raw'
 import { createTabTools } from './tabTools'
@@ -15,7 +17,7 @@ function detectLanguage(): 'en-US' | 'zh-CN' {
 interface MultiPageAgentConfig extends AgentConfig {
 	includeInitialTab?: boolean
 	experimentalIncludeAllTabs?: boolean
-	/** Use guarded clicks and a bounded wait for local updates. Off by default. */
+	/** Shorten pointer animation and use a bounded wait for local updates. */
 	fastClicks?: boolean
 	/** Allow side-panel chat to request short excerpts from tracked tabs. Off by default. */
 	parallelReads?: boolean
@@ -30,8 +32,25 @@ export class MultiPageAgent extends PageAgentCore {
 	constructor(config: MultiPageAgentConfig) {
 		// multi page controller
 		const tabsController = new TabsController()
-		const pageController = new RemotePageController(tabsController, config.fastClicks === true)
+		const pages = new ObservedPages()
+		let stepNumber = 1
+		const pageController = new RemotePageController(
+			tabsController,
+			config.fastClicks === true,
+			(id, state) => pages.observe(id, state, stepNumber)
+		)
 		const customTools = createTabTools(tabsController)
+		customTools.done = completionTool
+		customTools.hover_element_by_index = {
+			description:
+				'Hover over an indexed control to reveal its menu or details. Does not press or click. Check the next observation.',
+			inputSchema: z.object({ index: z.int().min(0) }),
+			async execute(input, { signal }) {
+				signal.throwIfAborted()
+				const { index } = input as { index: number }
+				return (await pageController.hoverElement(index)).message
+			},
+		}
 		if (
 			config.parallelReads === true &&
 			supportsParallelReads(config.baseURL) &&
@@ -68,15 +87,25 @@ export class MultiPageAgent extends PageAgentCore {
 			// Disabled: AbortSignal cannot cross contexts
 			experimentalScriptExecutionTool: false,
 			maxUnchangedWaits: 3,
+			reviewCompletion: (proposal, agent) =>
+				pages.review(proposal, agent.task, pageController.copyRequestedAt, language === 'zh-CN'),
+			onAfterStep: (agent) => {
+				const last = agent.history.at(-1)
+				if (last?.type === 'step' && last.action.name !== 'done')
+					pages.action(last.action.name, last.action.output)
+			},
 			pageController: pageController as any,
 			customTools: customTools,
 			customSystemPrompt: systemPrompt,
 
 			onBeforeTask: async (agent) => {
+				pages.clear()
+				pageController.resetCopy()
 				await tabsController.init(agent.task, { includeInitialTab, experimentalIncludeAllTabs })
 			},
 
-			onBeforeStep: async (agent) => {
+			onBeforeStep: async (agent, step) => {
+				stepNumber = step + 1
 				// pull latest tab state so that tabs changes can be observed
 				await tabsController.syncTabs()
 				if (!tabsController.currentTabId) return
@@ -97,6 +126,11 @@ export class MultiPageAgent extends PageAgentCore {
 
 		this.addEventListener('statuschange', () => {
 			const running = this.status === 'running'
+			if (!running) {
+				tabsController.endTask()
+				pages.clear()
+				pageController.resetCopy()
+			}
 
 			if (running && !heartBeatInterval) {
 				heartBeatInterval = window.setInterval(() => {

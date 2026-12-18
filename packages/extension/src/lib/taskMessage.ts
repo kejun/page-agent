@@ -104,6 +104,19 @@ const actions: Record<string, string> = { Find: '查找', Read: '读取', Open: 
 
 export function taskMessage(message: string, zh: boolean): string {
 	if (!zh) return message
+	const fail = /^Failed to (?:click|hover) element: Error: (.*)$/.exec(message)?.[1]
+	if (fail) {
+		if (fail.startsWith('Click target is still transparent.'))
+			return '模拟悬停后控件仍未显示，未触发点击。请在任务停止后，把鼠标移到对应区域，查看是否出现该控件。'
+		if (fail === 'Click target is not visible')
+			return '控件在操作前变为不可见，未触发点击。请检查当前弹窗或展开状态。'
+		if (fail.startsWith('Click target is covered'))
+			return '控件被遮挡或不在可见区域，未触发点击。请检查当前弹窗。'
+		if (fail === 'Click target is disabled') return '控件已禁用，未触发点击。'
+		if (fail.startsWith('Button is busy.')) return '按钮正在加载，已暂停本次操作。'
+		if (fail.startsWith('Click target changed') || fail === 'Click target is detached')
+			return '操作过程中控件发生变化。请先核对页面结果，避免重复操作。'
+	}
 	if (Object.hasOwn(messages, message)) return messages[message]
 	const done = /^(\d+) of (\d+) workflows completed$/.exec(message)
 	if (done) return `已完成 ${done[1]}/${done[2]} 项任务`

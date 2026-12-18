@@ -11,7 +11,7 @@ export async function testFast(panel, page) {
 	if (process.env.SCREENSHOT)
 		await panel.screenshot({ path: 'settings.png', animations: 'disabled' })
 	await button('Save').click()
-	await button('Choose tabs').waitFor()
+	await button('Current tab').waitFor()
 	assert.equal(await panel.evaluate(() => window.mock.storage.advancedConfig.fastClicks), true)
 	await page.evaluate(() => {
 		document.body.innerHTML =

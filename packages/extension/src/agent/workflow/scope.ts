@@ -123,7 +123,12 @@ export async function sourcesFor(
 		(scope.names?.length !== scope.goals.length || scope.goals.some((goal) => !goal))
 	)
 		throw new Error('Give each named tab exactly one task.')
-	const windowTabs = await chrome.tabs.query({ currentWindow: true })
+	const activeOnly = scope.kind === 'active' || scope.kind === 'sites'
+	const windowTabs = await chrome.tabs.query(
+		activeOnly ? { currentWindow: true, active: true } : { currentWindow: true }
+	)
+	if (activeOnly && windowTabs.filter((tab) => tab.active).length > 1)
+		throw new Error('Cannot identify a single active tab in this window.')
 	const available = windowTabs.filter(
 		(t) =>
 			typeof t.id === 'number' &&

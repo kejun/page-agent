@@ -10,7 +10,7 @@ export async function testParallel({ panel, pages, tabs, base, calls, jev, dummy
 		tabs.forEach((tab) => assert.equal(pages.get(tab.id).url(), tab.url))
 	}
 	const selectAndFind = async (phase) => {
-		await button(/^Choose tabs$/).click()
+		await button(/^Current tab$/).click()
 		// The scope belongs to one request. Never leave unrelated tabs preselected.
 		const alpha = box(/Team Alpha/)
 		const beta = box(/Team Beta/)
@@ -30,7 +30,7 @@ export async function testParallel({ panel, pages, tabs, base, calls, jev, dummy
 		assert.match(summary, /Team Beta/)
 		assert.doesNotMatch(summary, /Team Gamma/)
 	}
-	await button(/^Choose tabs$/).waitFor()
+	await button(/^Current tab$/).waitFor()
 	assert.equal(await button(/^(Parallel|Workflows)$/).count(), 0)
 	assert.equal(await panel.locator('input[type="password"]').count(), 0)
 	if (process.env.SCREENSHOT) await panel.screenshot({ path: 'home.png' })
@@ -52,7 +52,7 @@ export async function testParallel({ panel, pages, tabs, base, calls, jev, dummy
 	assert.equal(await key.getAttribute('type'), 'password')
 	await key.fill(dummyKey)
 	await button(/^Save$/).click()
-	await button(/^Choose tabs$/).waitFor()
+	await button(/^Current tab$/).waitFor()
 	assert.equal(jev.length, 0, 'Saving a key should not send a request')
 	await selectAndFind('completed')
 	assert.equal(jev.length, 1)

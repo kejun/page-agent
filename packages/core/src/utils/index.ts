@@ -78,37 +78,71 @@ export function uid() {
 }
 
 const llmsTxtCache = new Map<string, string | null>()
+const LLMS_TXT_LIMIT = 1000
+
+async function readLlmsTxt(res: Response, endpoint: string): Promise<string | null> {
+	if (!res.body) return null
+	const reader = res.body.getReader()
+	try {
+		if (res.status !== 200 || res.redirected || (res.url && res.url !== endpoint)) return null
+		const type = res.headers.get('content-type')?.split(';')[0].trim().toLowerCase()
+		if (type !== 'text/plain' && type !== 'text/markdown' && type !== 'text/x-markdown') return null
+
+		// Bound decoded input even on chunked or compressed responses. Only
+		// read far enough to know whether the prompt needs an ellipsis.
+		const decoder = new TextDecoder('utf-8', { fatal: true })
+		let text = ''
+		while (text.length <= LLMS_TXT_LIMIT) {
+			const { done, value } = await reader.read()
+			if (done) {
+				text += decoder.decode()
+				break
+			}
+			const maxBytes = 4 * (LLMS_TXT_LIMIT + 1 - text.length)
+			text += decoder.decode(value.subarray(0, maxBytes), { stream: true })
+		}
+		text = text.trim()
+		// SPA fallbacks and login screens can return 200 even as text/plain.
+		// Reject markup (including prompt delimiters), but allow Markdown URLs.
+		if (!text || text.includes('\0') || /<(?:[!?/]|[a-z][\w.-]*(?=[\s/>]))/i.test(text)) return null
+		if (
+			/^(?:\{|\[\s*["{\]]|(?:#+\s*)?(?:[45]\d\d\b|(?:page )?not found\b|forbidden\b|access denied\b|internal server error\b|bad gateway\b|service unavailable\b|cannot get \/llms\.txt\b))/i.test(
+				text
+			)
+		)
+			return null
+		if (text.length <= LLMS_TXT_LIMIT) return text
+		const prefix = text.slice(0, LLMS_TXT_LIMIT - 3).replace(/[\ud800-\udbff]$/, '')
+		return prefix + '...'
+	} finally {
+		void reader.cancel().catch(() => {})
+	}
+}
 
 /** Fetch /llms.txt for a URL's origin. Cached per origin, `null` = tried and not found. */
 export async function fetchLlmsTxt(url: string): Promise<string | null> {
-	let origin: string
+	let page: URL
 	try {
-		origin = new URL(url).origin
+		page = new URL(url)
 	} catch {
-		return null // Invalid URL
+		return null
 	}
-	// about:blank, data:, file:
-	if (origin === 'null') return null
-
+	if (page.protocol !== 'https:' && page.protocol !== 'http:') return null
+	const origin = page.origin
 	if (llmsTxtCache.has(origin)) return llmsTxtCache.get(origin)!
 
 	const endpoint = `${origin}/llms.txt`
 	let result: string | null = null
 	try {
-		console.log(chalk.gray(`[llms.txt] Fetching ${endpoint}`))
-		const res = await fetch(endpoint, { signal: AbortSignal.timeout(3000) })
-		if (res.ok) {
-			result = await res.text()
-			console.log(chalk.green(`[llms.txt] Found (${result.length} chars)`))
-			if (result.length > 1000) {
-				console.log(chalk.yellow(`[llms.txt] Truncating to 1000 chars`))
-				result = truncate(result, 1000)
-			}
-		} else {
-			console.debug(chalk.gray(`[llms.txt] ${res.status} for ${endpoint}`))
-		}
-	} catch (e) {
-		console.debug(chalk.gray(`[llms.txt] not found for ${endpoint}`), e)
+		const res = await fetch(endpoint, {
+			credentials: 'omit',
+			redirect: 'error',
+			referrerPolicy: 'no-referrer',
+			signal: AbortSignal.timeout(3000),
+		})
+		result = await readLlmsTxt(res, endpoint)
+	} catch {
+		console.debug(chalk.gray(`[llms.txt] not available for ${endpoint}`))
 	}
 	llmsTxtCache.set(origin, result)
 	return result

@@ -5,7 +5,7 @@
 
 @theme {
 	--text-message: 14px;
-	--text-message--line-height: 1.5;
+	--text-message--line-height: 1.75;
 	--color-brand: #0d6cf2;
 	--color-brand-50: #ecf5ff;
 	--color-brand-100: #dbecff;
@@ -215,6 +215,11 @@
 }
 .task-panel textarea {
 	overflow-wrap: anywhere;
+}
+/* Relative leading also applies to legacy message cards with fixed line heights. */
+.task-panel .text-message,
+.task-panel .text-message :where(.leading-relaxed, .leading-5, .leading-6) {
+	line-height: var(--text-message--line-height);
 }
 
 @media (max-height: 640px) {

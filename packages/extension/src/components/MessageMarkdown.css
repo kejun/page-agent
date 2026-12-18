@@ -1,0 +1,132 @@
+.message-markdown {
+	min-width: 0;
+	max-width: 100%;
+	overflow-wrap: anywhere;
+	white-space: normal;
+}
+
+.message-markdown p {
+	white-space: pre-line;
+}
+
+.message-markdown :where(p, ul, ol, blockquote, pre, table, hr) {
+	margin-block: 0.75em;
+}
+
+.message-markdown :where(h1, h2, h3, h4, h5, h6) {
+	font-weight: 650;
+	line-height: 1.45;
+	margin-block: 1em 0.45em;
+}
+
+.message-markdown h1 {
+	font-size: 1.3em;
+}
+
+.message-markdown h2 {
+	font-size: 1.18em;
+}
+
+.message-markdown h3 {
+	font-size: 1.08em;
+}
+
+.message-markdown :where(ul, ol) {
+	padding-inline-start: 1.5em;
+}
+
+.message-markdown ul {
+	list-style-type: disc;
+}
+
+.message-markdown ol {
+	list-style-type: decimal;
+}
+
+.message-markdown li + li {
+	margin-top: 0.25em;
+}
+
+.message-markdown li > :where(ul, ol) {
+	margin-block: 0.25em;
+}
+
+.message-markdown blockquote {
+	border-inline-start: 3px solid var(--color-brand-400);
+	padding-inline-start: 0.85em;
+	color: var(--muted-foreground);
+}
+
+.message-markdown a {
+	color: var(--color-brand);
+	text-decoration: underline;
+	text-underline-offset: 0.16em;
+	unicode-bidi: isolate;
+}
+
+.dark .message-markdown a {
+	color: var(--color-brand-400);
+}
+
+.message-markdown :where(code, pre) {
+	background: var(--muted);
+	border-radius: 0.35em;
+	white-space: pre-wrap;
+	tab-size: 2;
+}
+
+.message-markdown code {
+	font-size: 0.92em;
+	padding: 0.1em 0.3em;
+}
+
+.message-markdown pre {
+	max-width: 100%;
+	padding: 0.75em;
+	border-radius: 0.6em;
+}
+
+.message-markdown pre code {
+	padding: 0;
+}
+
+.message-markdown table {
+	table-layout: fixed;
+	width: 100%;
+	border-collapse: collapse;
+}
+
+.message-markdown :where(th, td) {
+	border: 1px solid var(--border);
+	padding: 0.35em min(0.6em, 2%);
+	text-align: start;
+	vertical-align: top;
+}
+
+.message-markdown th {
+	background: var(--muted);
+	font-weight: 600;
+}
+
+/* Keep wide results legible inside a narrow side panel. */
+@media (max-width: 480px) {
+	.message-markdown table:has(th:nth-child(5)) :is(thead, tbody),
+	.message-markdown table:has(th:nth-child(5)) {
+		display: block;
+	}
+
+	.message-markdown table:has(th:nth-child(5)) tr {
+		display: grid;
+		grid-template-columns: repeat(auto-fit, minmax(min(7em, 100%), 1fr));
+	}
+}
+
+.message-markdown > :first-child,
+.message-markdown :where(li, blockquote) > :first-child {
+	margin-top: 0;
+}
+
+.message-markdown > :last-child,
+.message-markdown :where(li, blockquote) > :last-child {
+	margin-bottom: 0;
+}

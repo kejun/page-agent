@@ -147,6 +147,26 @@ export function handleTabControlMessage(
 			return true // async response
 		}
 
+		case 'get_task_tabs': {
+			const { tabIds, windowId, groupId } = payload as {
+				tabIds: number[]
+				windowId: number
+				groupId: number | null
+			}
+			Promise.all([
+				Promise.all(tabIds.map((id) => chrome.tabs.get(id).catch(() => undefined))),
+				groupId == null ? [] : chrome.tabs.query({ windowId, groupId }),
+			])
+				.then(([tracked, group]) => {
+					const tabs = [...tracked, ...group].filter((tab) => tab?.windowId === windowId)
+					sendResponse({ success: true, tabs })
+				})
+				.catch((error) => {
+					sendResponse({ error: error instanceof Error ? error.message : String(error) })
+				})
+			return true
+		}
+
 		case 'get_window_tabs': {
 			chrome.tabs
 				.query({ windowId: payload.windowId })

@@ -135,3 +135,32 @@ describe('Click index compatibility', () => {
 		)
 	})
 })
+
+describe('Previous step reflection compatibility', () => {
+	it('normalizes a legacy reflection without changing the original response', () => {
+		const args = { evaluation_previous_step: 'The menu opened', memory: 'ready', action: wait }
+		const message = { tool_calls: [call(args)] }
+		expect(normalize(message)).toEqual({
+			evaluation_previous_goal: args.evaluation_previous_step,
+			memory: args.memory,
+			action: wait,
+		})
+		expect(message.tool_calls[0]).toEqual(call(args))
+	})
+
+	it('preserves the canonical field when both names are present', () => {
+		const args = { evaluation_previous_goal: 'canonical', action: click }
+		expect(
+			normalize({ content: JSON.stringify({ ...args, evaluation_previous_step: 'other' }) })
+		).toEqual(args)
+	})
+
+	it('does not promote structured reflections or execute an action inside a reflection', () => {
+		expect(
+			normalize({ tool_calls: [call({ evaluation_previous_step: click, action: wait })] })
+		).toEqual({ action: wait })
+		expect(() =>
+			normalize({ tool_calls: [call({ evaluation_previous_step: JSON.stringify(click) })] })
+		).toThrow(expect.objectContaining({ type: InvokeErrorTypes.INVALID_TOOL_ARGS }))
+	})
+})

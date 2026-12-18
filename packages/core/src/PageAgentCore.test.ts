@@ -400,3 +400,23 @@ describe('Bounded waiting on repeated page observations', () => {
 		expect(fetch).toHaveBeenCalledTimes(4)
 	})
 })
+
+describe('completion review', () => {
+	it('publishes only the reviewed answer to normal history and consumers', async () => {
+		const provider = createFetchMock().mockResolvedValueOnce(doneResponse('unsupported claim'))
+		const reviewCompletion = vi.fn(() => ({ text: 'Check the page.', success: false }))
+		const agent = createAgent(provider, { reviewCompletion })
+		const observed: string[] = []
+		agent.addEventListener('historychange', () => {
+			const latest = agent.history.at(-1)
+			if (latest?.type === 'step' && latest.action.name === 'done')
+				observed.push(latest.action.input.text)
+		})
+		const result = await agent.execute('Read the visible message')
+		expect(reviewCompletion).toHaveBeenCalledOnce()
+		expect(provider).toHaveBeenCalledOnce()
+		expect(observed).toEqual(['Check the page.'])
+		expect(result).toMatchObject({ success: false, data: 'Check the page.' })
+		expect(agent.lastResult).toBe(result)
+	})
+})

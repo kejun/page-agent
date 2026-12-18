@@ -73,6 +73,9 @@ export function initPageController() {
 				result = withClickSettlement(click, fastClicks)
 				break
 			}
+			case 'hover_element':
+				result = pc.hoverElement(payload?.[0])
+				break
 			case 'input_text':
 				result = pc.inputText(payload?.[0], payload?.[1], fastClicks)
 				break

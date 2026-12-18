@@ -129,11 +129,21 @@ export function HistoryList({
 						(last?.type === 'step' &&
 							last.action.name === 'done' &&
 							last.action.input?.success === false)
+					const review =
+						last?.type === 'step' && last.action.name === 'done'
+							? last.action.input?.verification
+							: undefined
 					const stopped = session.status === 'stopped'
 					const status = stopped
 						? t('Stopped', '已停止')
 						: failed
-							? t('Not completed', '未完成')
+							? review === 'copy'
+								? t('Clipboard not verified', '剪贴板未核实')
+								: review === 'summary'
+									? t('Model summary', '模型摘要')
+									: review === 'missing'
+										? t('Unverified result', '结果未核实')
+										: t('Not completed', '未完成')
 							: t('Completed', '已完成')
 					return (
 						<div

@@ -11,11 +11,14 @@ import {
 } from 'lucide-react'
 import { type ReactNode, useEffect, useState } from 'react'
 
+import type { ReviewedAnswer } from '@/agent/completion'
+import { MessageMarkdown } from '@/components/MessageMarkdown'
 import { useLocale } from '@/lib/locale'
 import { taskMessage } from '@/lib/taskMessage'
 import { cn } from '@/lib/utils'
 
 const actions: Record<string, [string, string]> = {
+	hover_element_by_index: ['Hover', '悬停控件'],
 	click_element_by_index: ['Click', '点击控件'],
 	input_text: ['Enter text', '输入文字'],
 	scroll: ['Scroll', '滚动页面'],
@@ -132,7 +135,7 @@ function Disclosure({ label, children }: { label: ReactNode; children: ReactNode
 				<ChevronRight className="size-3.5 shrink-0 transition-transform" />
 				<span className="truncate">{label}</span>
 			</summary>
-			<div className="mt-1 ml-1.5 space-y-2 border-l pl-3 leading-relaxed whitespace-pre-wrap wrap-anywhere">
+			<div className="mt-1 ml-1.5 space-y-2 border-l pl-3 whitespace-pre-wrap wrap-anywhere">
 				{children}
 			</div>
 		</details>
@@ -140,11 +143,11 @@ function Disclosure({ label, children }: { label: ReactNode; children: ReactNode
 }
 
 function StepCard({ event }: { event: AgentStepEvent }) {
-	const { t } = useLocale()
+	const { t, zh } = useLocale()
 	const { action, reflection, rawRequest, rawResponse } = event
 	const label = useActionName(action.name)
 	const final = action.name === 'done'
-	const answer = action.input as { text?: string; success?: boolean } | undefined
+	const answer = action.input as Partial<ReviewedAnswer> | undefined
 	const success = answer?.success ?? true
 	const text = answer?.text || action.output || ''
 	const index = event.stepIndex + 1
@@ -175,7 +178,7 @@ function StepCard({ event }: { event: AgentStepEvent }) {
 		return (
 			<div className="space-y-1 rounded-lg bg-amber-50 px-3 py-2 dark:bg-amber-950/30">
 				<p className="leading-5 wrap-anywhere text-amber-900 dark:text-amber-200">
-					{action.output.slice('❌'.length).trim()}
+					{taskMessage(action.output.slice('❌'.length).trim(), zh)}
 				</p>
 				{details}
 			</div>
@@ -187,17 +190,43 @@ function StepCard({ event }: { event: AgentStepEvent }) {
 				<div
 					className={cn(
 						'flex items-center gap-1.5 font-medium',
-						success ? 'text-brand dark:text-brand-400' : 'text-red-700 dark:text-red-400'
+						success
+							? 'text-brand dark:text-brand-400'
+							: answer?.verification
+								? 'text-amber-800 dark:text-amber-200'
+								: 'text-red-700 dark:text-red-400'
 					)}
 				>
 					{success ? <CheckCircle2 className="size-4" /> : <CircleAlert className="size-4" />}
-					{success ? t('Completed', '已完成') : t('Not completed', '未完成')}
+					{answer?.verification === 'summary'
+						? t('Model summary · not verified', '模型摘要 · 未逐字核实')
+						: answer?.verification === 'copy'
+							? t('Review locally', '待本地核对')
+							: answer?.verification === 'missing'
+								? t('Unverified result', '结果未核实')
+								: success
+									? t('Completed', '已完成')
+									: t('Not completed', '未完成')}
 				</div>
-				{text && <CopyButton key={text} text={text} label={t('Copy answer', '复制回答')} />}
+				{text && answer?.verification !== 'missing' && answer?.verification !== 'copy' && (
+					<CopyButton key={text} text={text} label={t('Copy answer', '复制回答')} />
+				)}
 			</div>
-			<p dir="auto" className="whitespace-pre-wrap wrap-anywhere leading-6 text-foreground">
-				{text}
-			</p>
+			<MessageMarkdown text={text} />
+			{answer?.sources?.length ? (
+				<p className="text-xs text-muted-foreground">
+					{t('Text matched on page at step', '页面原文见步骤')} {answer.sources.join(', ')}
+				</p>
+			) : null}
+			{answer?.quotes?.map((quote, i) => (
+				<blockquote
+					key={i}
+					dir="auto"
+					className="border-l-2 pl-2 text-muted-foreground whitespace-pre-wrap wrap-anywhere"
+				>
+					{quote}
+				</blockquote>
+			))}
 			{(reflection?.evaluation_previous_goal ||
 				reflection?.memory ||
 				reflection?.next_goal ||

@@ -3,7 +3,7 @@
  * All rights reserved.
  */
 import type { InteractiveElementDomNode } from './dom/dom_tree/type'
-import { checkRow, clickSurface, dropdownPoint, guardDropdownHit, snapshotRow } from './dropdown'
+import { checkRow, clickSurface, dropdownPoint, guardNestedAction, snapshotRow } from './dropdown'
 import {
 	clickPointer,
 	disablePassThrough,
@@ -45,7 +45,8 @@ export function getElementByIndex(
 let lastClickedElement: HTMLElement | null = null
 
 function leaveLastClickedElement(next: HTMLElement, preserveFocus: boolean) {
-	if (lastClickedElement) {
+	if (lastClickedElement?.contains(next)) return
+	if (lastClickedElement?.isConnected) {
 		const relatedTarget = next
 		lastClickedElement.dispatchEvent(
 			new PointerEvent('pointerout', { bubbles: true, relatedTarget })
@@ -63,18 +64,24 @@ function leaveLastClickedElement(next: HTMLElement, preserveFocus: boolean) {
 	}
 }
 
-/** Check the actual click point, including any containing same-origin frames. */
-function checkedHit(element: Element, x: number, y: number): Element {
+/** A miss may permit trying a different point, but only before sending any page events. */
+function hitAt(element: Element, x: number, y: number, allowTransparent = false): Element | null {
 	const doc = element.ownerDocument
 	if (!element.isConnected || !doc.defaultView) throw new Error('Click target is detached')
-	if (element.matches(':disabled') || element.closest('[inert], [aria-disabled="true"]')) {
+	if (element.closest(':disabled, [inert], [aria-disabled="true"]')) {
 		throw new Error('Click target is disabled')
+	}
+	// Loading buttons can swallow a synthetic click without exposing native disabled.
+	if (
+		element.closest('button[aria-busy="true"], [role="button"][aria-busy="true"], .ant-btn-loading')
+	) {
+		throw new Error('Button is busy. Observe again after loading finishes.')
 	}
 	const rect = element.getBoundingClientRect()
 	if (
 		rect.width <= 0 ||
 		rect.height <= 0 ||
-		!element.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })
+		!element.checkVisibility({ checkOpacity: !allowTransparent, checkVisibilityCSS: true })
 	) {
 		throw new Error('Click target is not visible')
 	}
@@ -86,91 +93,147 @@ function checkedHit(element: Element, x: number, y: number): Element {
 		if (inner === hit) break
 		hit = inner
 	}
-	if (!hit || !element.contains(hit)) {
-		throw new Error('Click target is covered or outside the viewport')
+	if (!hit) return null
+	if (!element.contains(hit)) {
+		// An exposed corner is not permission to interact behind a dialog.
+		const dialog = hit.closest('dialog, [role="dialog"], [role="alertdialog"], [aria-modal="true"]')
+		if (dialog && !dialog.contains(element)) throw new Error('Click target is covered by a dialog')
+		return null
 	}
 
 	const frame = doc.defaultView.frameElement
 	if (frame) {
 		const bounds = frame.getBoundingClientRect()
-		checkedHit(frame, bounds.left + frame.clientLeft + x, bounds.top + frame.clientTop + y)
+		if (!hitAt(frame, bounds.left + frame.clientLeft + x, bounds.top + frame.clientTop + y))
+			return null
 	}
 	return hit
 }
 
-/**
- * Simulate a full click following W3C Pointer Events + UI Events spec order:
- * pointerover/enter → mouseover/enter → pointerdown → mousedown → [focus] →
- * pointerup → mouseup → click
- *
- * @private Internal method, subject to change at any time.
- */
+function checkedHit(element: Element, x: number, y: number): Element {
+	const hit = hitAt(element, x, y)
+	if (!hit) throw new Error('Click target is covered or outside the viewport')
+	return hit
+}
+
+/** Sample inside the indexed box, never outside it or across a menu label. */
+function initialHit(element: HTMLElement, rect: DOMRect, point: ReturnType<typeof dropdownPoint>) {
+	const centerX = rect.left + rect.width / 2
+	const centerY = rect.top + rect.height / 2
+	const dx = Math.min(5, rect.width / 4)
+	const dy = Math.min(5, rect.height / 4)
+	const candidates = point
+		? [[point.x, point.y]]
+		: [
+				[centerX, centerY],
+				[rect.left + dx, rect.top + dy],
+				[rect.right - dx, rect.bottom - dy],
+				[rect.left + dx, rect.bottom - dy],
+				[rect.right - dx, rect.top + dy],
+			]
+	for (const [x, y] of candidates) {
+		const hit = hitAt(element, x, y, true)
+		if (hit) return { hit, x, y }
+	}
+	throw new Error('Click target is covered or outside the viewport')
+}
+
 export async function clickElement(element: HTMLElement, fastClicks = false): Promise<void> {
-	const indexed = element
-	const row = snapshotRow(element)
-	if (row) checkRow(element, row)
-	element = clickSurface(element)
-	if (!row) leaveLastClickedElement(element, false)
+	await interact(element, 'click', fastClicks)
+}
+
+export async function hoverElement(element: HTMLElement): Promise<void> {
+	await interact(element, 'hover', true)
+}
+
+/** Lock the point and DOM identities before hover. A press is never retried. */
+async function interact(indexed: HTMLElement, action: 'hover' | 'click', fast: boolean) {
+	const row = snapshotRow(indexed)
+	if (row) checkRow(indexed, row)
+	const element = clickSurface(indexed)
+	if (!row) leaveLastClickedElement(element, action === 'hover')
 	await scrollIntoViewIfNeeded(element)
 	const frame = element.ownerDocument.defaultView?.frameElement
 	if (frame) await scrollIntoViewIfNeeded(frame)
 
 	const rect = element.getBoundingClientRect()
 	const point = row && dropdownPoint(element, rect)
-	const x = point?.x ?? rect.left + rect.width / 2
-	const y = point?.y ?? rect.top + rect.height / 2
-
-	await movePointerToElement(element, x, y, fastClicks)
-	await clickPointer()
-	if (!fastClicks) await waitFor(0.1)
+	const centerX = point?.x ?? rect.left + rect.width / 2
+	const centerY = point?.y ?? rect.top + rect.height / 2
+	await movePointerToElement(element, centerX, centerY, fast)
+	if (!fast) await waitFor(0.1)
 
 	// Defer leaving a hover-triggered menu until the pointer reaches the next row.
 	if (row) leaveLastClickedElement(element, true)
-	const dropdown = !!row || element !== indexed
-	const guarded = fastClicks || dropdown
 	await enablePassThrough()
 	try {
-		if (row) checkRow(element, row)
-		const hit = guarded ? checkedHit(element, x, y) : element.ownerDocument.elementFromPoint(x, y)
+		const { hit, x, y } = initialHit(element, rect, point)
+		if (x !== centerX || y !== centerY) await movePointerToElement(element, x, y, true)
 		const validate = () => {
-			if (row) checkRow(element, row)
-			// The input itself may receive events through its visible selector.
+			if (row) checkRow(indexed, row)
 			if (element !== indexed && clickSurface(indexed) !== element)
 				throw new Error('Dropdown trigger changed. Observe again.')
-			if (dropdown && hit !== indexed) guardDropdownHit(element, hit)
-			if (point && (!hit || !point.label.contains(hit)))
+			if (hit !== indexed) guardNestedAction(element, hit)
+			if (point && !point.label.contains(hit))
 				throw new Error('Dropdown label moved or is covered. Observe the menu again.')
+			if (hitAt(element, x, y, true) !== hit)
+				throw new Error('Click target changed or is covered. Observe again.')
+			// A transparent combobox may receive events through its visible selector.
+			const visibleTarget = hit === indexed ? element : hit
+			return visibleTarget.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })
 		}
-		validate()
+		const visible = validate()
 		lastClickedElement = element
-		dispatchClick(
-			element,
-			hit,
-			x,
-			y,
-			guarded
-				? () => {
-						validate()
-						return checkedHit(element, x, y) === hit
-					}
-				: undefined
-		)
+		dispatchHover(hit, x, y)
+		// Synthetic hover can reveal JS controls but cannot set the browser's CSS :hover state.
+		// Only an initially transparent, hit-tested target may wait for a reveal.
+		if (!visible) {
+			for (const delay of [0.016, 0.032, 0.064, 0.1]) {
+				if (validate()) break
+				await waitFor(delay)
+			}
+			if (!validate())
+				throw new Error(
+					'Click target is still transparent. Hover it with the real pointer, then observe again.'
+				)
+		}
+		if (action === 'hover') return
+		await clickPointer()
+		if (!validate()) throw new Error('Click target changed on hover')
+		dispatchClick(element, hit, x, y, validate)
 	} finally {
 		await disablePassThrough()
 	}
-	if (!fastClicks) await waitFor(0.2)
+	if (!fast) await waitFor(0.2)
+}
+
+function dispatchHover(target: Element, x: number, y: number): void {
+	const opts = { bubbles: true, cancelable: true, clientX: x, clientY: y, pointerType: 'mouse' }
+	const enter = { ...opts, bubbles: false, cancelable: false }
+	// Unlike over and move, enter does not bubble to the row owning the reveal handler.
+	const path: Element[] = []
+	for (
+		let el: Element | null = target;
+		el && el !== target.ownerDocument.body;
+		el = el.parentElement
+	)
+		path.push(el)
+	path.reverse()
+	target.dispatchEvent(new PointerEvent('pointerover', opts))
+	for (const el of path) el.dispatchEvent(new PointerEvent('pointerenter', enter))
+	target.dispatchEvent(new MouseEvent('mouseover', opts))
+	for (const el of path) el.dispatchEvent(new MouseEvent('mouseenter', enter))
+	target.dispatchEvent(new PointerEvent('pointermove', opts))
+	target.dispatchEvent(new MouseEvent('mousemove', opts))
 }
 
 function dispatchClick(
 	element: HTMLElement,
-	hitTarget: Element | null,
+	target: Element,
 	x: number,
 	y: number,
-	stillTarget?: () => boolean
+	stillTarget: () => boolean
 ): void {
-	const target =
-		hitTarget instanceof HTMLElement && element.contains(hitTarget) ? hitTarget : element
-
 	const pointerOpts = {
 		bubbles: true,
 		cancelable: true,
@@ -179,17 +242,6 @@ function dispatchClick(
 		pointerType: 'mouse',
 	}
 	const mouseOpts = { bubbles: true, cancelable: true, clientX: x, clientY: y, button: 0 }
-
-	// Hover — pointer events first, then mouse events (spec order)
-	target.dispatchEvent(new PointerEvent('pointerover', pointerOpts))
-	target.dispatchEvent(new PointerEvent('pointerenter', { ...pointerOpts, bubbles: false }))
-	target.dispatchEvent(new MouseEvent('mouseover', mouseOpts))
-	target.dispatchEvent(new MouseEvent('mouseenter', { ...mouseOpts, bubbles: false }))
-
-	// Hover and focus handlers can open an overlay or replace the indexed node.
-	if (stillTarget && !stillTarget()) {
-		throw new Error('Click target changed on hover')
-	}
 
 	// Press
 	const pointerAllowed = target.dispatchEvent(new PointerEvent('pointerdown', pointerOpts))
@@ -202,12 +254,10 @@ function dispatchClick(
 	target.dispatchEvent(new PointerEvent('pointerup', pointerOpts))
 	target.dispatchEvent(new MouseEvent('mouseup', mouseOpts))
 
-	// Click — activation behavior (navigation, form submit, etc.) triggers
-	// via bubbling from target up to the interactive ancestor.
-	if (stillTarget && !stillTarget()) {
-		throw new Error('Click target changed before activation')
-	}
-	target.click()
+	// Keep the exact hit even when an SVG icon is the innermost element.
+	if (!stillTarget()) throw new Error('Click target changed before activation')
+	if (target instanceof target.ownerDocument.defaultView!.HTMLElement) target.click()
+	else target.dispatchEvent(new MouseEvent('click', mouseOpts))
 }
 
 /**
@@ -369,63 +419,39 @@ export async function scrollIntoViewIfNeeded(element: Element) {
 	}
 }
 
-export async function scrollVertically(scroll_amount: number, element?: HTMLElement | null) {
-	// Element-specific scrolling if element is provided
-	if (element) {
-		const targetElement = element
-		let currentElement = targetElement as HTMLElement | null
-		let scrollSuccess = false
-		let scrolledElement: HTMLElement | null = null
-		let scrollDelta = 0
-		let attempts = 0
-		const dy = scroll_amount
-
-		while (currentElement && attempts < 10) {
-			const computedStyle = window.getComputedStyle(currentElement)
-			const hasScrollableY =
-				/(auto|scroll|overlay)/.test(computedStyle.overflowY) ||
-				(computedStyle.scrollbarWidth && computedStyle.scrollbarWidth !== 'auto') ||
-				(computedStyle.scrollbarGutter && computedStyle.scrollbarGutter !== 'auto')
-			const canScrollVertically = currentElement.scrollHeight > currentElement.clientHeight
-
-			if (hasScrollableY && canScrollVertically) {
-				const beforeScroll = currentElement.scrollTop
-				const maxScroll = currentElement.scrollHeight - currentElement.clientHeight
-
-				let scrollAmount = dy / 3
-
-				if (scrollAmount > 0) {
-					scrollAmount = Math.min(scrollAmount, maxScroll - beforeScroll)
-				} else {
-					scrollAmount = Math.max(scrollAmount, -beforeScroll)
-				}
-
-				currentElement.scrollTop = beforeScroll + scrollAmount
-
-				const afterScroll = currentElement.scrollTop
-				const actualScrollDelta = afterScroll - beforeScroll
-
-				if (Math.abs(actualScrollDelta) > 0.5) {
-					scrollSuccess = true
-					scrolledElement = currentElement
-					scrollDelta = actualScrollDelta
-					break
-				}
+/** Use CSS pixels and stop at the nearest scroll container even when it is at its limit. */
+function scrollContainer(element: HTMLElement, delta: number, axis: 'x' | 'y'): string {
+	const view = element.ownerDocument.defaultView
+	if (!view || !element.isConnected) throw new Error('Scroll target is detached')
+	const horizontal = axis === 'x'
+	const position = horizontal ? 'scrollLeft' : 'scrollTop'
+	let current: HTMLElement | null = element
+	while (current) {
+		const style = view.getComputedStyle(current)
+		const overflow = horizontal ? style.overflowX : style.overflowY
+		const extent = horizontal
+			? current.scrollWidth - current.clientWidth
+			: current.scrollHeight - current.clientHeight
+		if (extent > 0 && /^(auto|scroll|overlay)$/.test(overflow)) {
+			const before = current[position]
+			const min = horizontal && style.direction === 'rtl' ? -extent : 0
+			const next = Math.max(min, Math.min(min + extent, before + delta))
+			current.scrollTo({ [horizontal ? 'left' : 'top']: next, behavior: 'instant' })
+			const moved = current[position] - before
+			if (!moved) {
+				const edge = horizontal ? (delta > 0 ? 'right' : 'left') : delta > 0 ? 'bottom' : 'top'
+				return `⚠️ Already at the ${edge} of container (${current.tagName}).`
 			}
-
-			if (currentElement === document.body || currentElement === document.documentElement) {
-				break
-			}
-			currentElement = currentElement.parentElement
-			attempts++
+			return `Scrolled container (${current.tagName})${horizontal ? ' horizontally' : ''} by ${moved}px`
 		}
-
-		if (scrollSuccess) {
-			return `Scrolled container (${scrolledElement?.tagName}) by ${scrollDelta}px`
-		} else {
-			return `No scrollable container found for element (${targetElement.tagName})`
-		}
+		if (current === element.ownerDocument.body) break
+		current = current.parentElement
 	}
+	return `No ${horizontal ? 'horizontally ' : ''}scrollable container found for element (${element.tagName})`
+}
+
+export async function scrollVertically(scroll_amount: number, element?: HTMLElement | null) {
+	if (element) return scrollContainer(element, scroll_amount, 'y')
 
 	// Page-level scrolling (default or fallback)
 
@@ -514,62 +540,7 @@ export async function scrollVertically(scroll_amount: number, element?: HTMLElem
 }
 
 export async function scrollHorizontally(scroll_amount: number, element?: HTMLElement | null) {
-	// Element-specific scrolling if element is provided
-	if (element) {
-		const targetElement = element
-		let currentElement = targetElement as HTMLElement | null
-		let scrollSuccess = false
-		let scrolledElement: HTMLElement | null = null
-		let scrollDelta = 0
-		let attempts = 0
-		const dx = scroll_amount
-
-		while (currentElement && attempts < 10) {
-			const computedStyle = window.getComputedStyle(currentElement)
-			const hasScrollableX =
-				/(auto|scroll|overlay)/.test(computedStyle.overflowX) ||
-				(computedStyle.scrollbarWidth && computedStyle.scrollbarWidth !== 'auto') ||
-				(computedStyle.scrollbarGutter && computedStyle.scrollbarGutter !== 'auto')
-			const canScrollHorizontally = currentElement.scrollWidth > currentElement.clientWidth
-
-			if (hasScrollableX && canScrollHorizontally) {
-				const beforeScroll = currentElement.scrollLeft
-				const maxScroll = currentElement.scrollWidth - currentElement.clientWidth
-
-				let scrollAmount = dx / 3
-
-				if (scrollAmount > 0) {
-					scrollAmount = Math.min(scrollAmount, maxScroll - beforeScroll)
-				} else {
-					scrollAmount = Math.max(scrollAmount, -beforeScroll)
-				}
-
-				currentElement.scrollLeft = beforeScroll + scrollAmount
-
-				const afterScroll = currentElement.scrollLeft
-				const actualScrollDelta = afterScroll - beforeScroll
-
-				if (Math.abs(actualScrollDelta) > 0.5) {
-					scrollSuccess = true
-					scrolledElement = currentElement
-					scrollDelta = actualScrollDelta
-					break
-				}
-			}
-
-			if (currentElement === document.body || currentElement === document.documentElement) {
-				break
-			}
-			currentElement = currentElement.parentElement
-			attempts++
-		}
-
-		if (scrollSuccess) {
-			return `Scrolled container (${scrolledElement?.tagName}) horizontally by ${scrollDelta}px`
-		} else {
-			return `No horizontally scrollable container found for element (${targetElement.tagName})`
-		}
-	}
+	if (element) return scrollContainer(element, scroll_amount, 'x')
 
 	// Page-level scrolling (default or fallback)
 

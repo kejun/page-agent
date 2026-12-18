@@ -50,7 +50,8 @@ export class RemotePageController {
 
 	constructor(
 		tabsController: TabsController,
-		private readonly fastClicks = false
+		private readonly fastClicks = false,
+		private readonly observe?: (id: number, state: BrowserState) => void
 	) {
 		this.tabsController = tabsController
 	}
@@ -68,6 +69,17 @@ export class RemotePageController {
 	// Each successful observation rebuilds the DOM index. Time waiting from
 	// receipt of that observation, without an extra round-trip to a stale script.
 	private observedAt = 0
+	private lastCopy?: { at: number; id: number; url: string }
+
+	resetCopy(): void {
+		this.lastCopy = undefined
+	}
+
+	get copyRequestedAt(): number | undefined {
+		const copy = this.lastCopy
+		if (copy && copy.id === this.currentTabId && Date.now() - copy.at < 60_000) return copy.at
+	}
+
 	async getLastUpdateTime(): Promise<number> {
 		return this.observedAt || Date.now()
 	}
@@ -77,6 +89,7 @@ export class RemotePageController {
 		const info = id ? await this.tabsController.getTabInfo(id) : undefined
 		if (id !== this.currentTabId) throw new Error(connectionError)
 		const url = info?.url ?? ''
+		if (this.lastCopy && (this.lastCopy.id !== id || this.lastCopy.url !== url)) this.resetCopy()
 		let snapshot: BrowserState
 		if (!id || !isContentScriptAllowed(url)) {
 			// Keep open_new_tab available when started on a Chrome new tab or from the Hub.
@@ -102,6 +115,7 @@ export class RemotePageController {
 		this.observedAt = Date.now()
 		const sum = await this.tabsController.summarizeTabs()
 		if (id !== this.currentTabId) throw new Error(connectionError)
+		if (id && isContentScriptAllowed(url)) this.observe?.(id, snapshot)
 		return { ...snapshot, header: sum + '\n\n' + snapshot.header }
 	}
 
@@ -129,11 +143,15 @@ export class RemotePageController {
 		})
 	}
 
+	async hoverElement(index: number): Promise<DomActionReturn> {
+		return this.remoteCallDomAction('hover_element', [index])
+	}
+
 	async clickElement(...args: any[]): Promise<DomActionReturn> {
 		const res = await this.remoteCallDomAction('click_element', args)
 		// In fast mode the content script waits locally. The next step still syncs tabs
 		// and waits for the current tab to finish navigating.
-		if (!this.fastClicks) await new Promise((resolve) => setTimeout(resolve, 1000))
+		if (res.success && !this.fastClicks) await new Promise((resolve) => setTimeout(resolve, 1000))
 		return res
 	}
 
@@ -163,6 +181,7 @@ export class RemotePageController {
 	dispose(): void {}
 
 	private async remoteCallDomAction(action: string, payload: any[]): Promise<DomActionReturn> {
+		this.resetCopy()
 		const targetTabId = this.currentTabId
 		if (!targetTabId) {
 			return { success: false, message: 'RemotePageController not initialized.' }
@@ -194,6 +213,14 @@ export class RemotePageController {
 				success: false,
 				message: `Action outcome unknown (${result?.error ?? 'no response'}). Check the page before retrying.`,
 			}
+		}
+		if (
+			action === 'click_element' &&
+			result.success === true &&
+			result.copyControl === true &&
+			this.currentTabId === targetTabId
+		) {
+			this.lastCopy = { at: Date.now(), id: targetTabId, url }
 		}
 		return result
 	}

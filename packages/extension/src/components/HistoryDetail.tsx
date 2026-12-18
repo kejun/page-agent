@@ -5,6 +5,7 @@ import { Button } from '@/components/ui/button'
 import { type SessionRecord, deleteSession, getSession } from '@/lib/db'
 import { useLocale } from '@/lib/locale'
 
+import { MessageMarkdown } from './MessageMarkdown'
 import { TaskEvents } from './cards'
 
 export function HistoryDetail({
@@ -96,12 +97,12 @@ export function HistoryDetail({
 				)}
 				{session && (
 					<>
-						<p
+						<div
 							dir="auto"
-							className="ml-auto w-fit max-w-[92%] rounded-2xl rounded-br-md bg-muted px-3.5 py-2.5 leading-relaxed whitespace-pre-wrap wrap-anywhere"
+							className="ml-auto w-fit max-w-[92%] rounded-2xl rounded-br-md bg-muted px-3.5 py-2.5 wrap-anywhere"
 						>
-							{session.task}
-						</p>
+							<MessageMarkdown text={session.task} />
+						</div>
 						<TaskEvents history={session.history} />
 					</>
 				)}

@@ -20,6 +20,7 @@
  * @edit make sure attributes exist for interactive candidates.
  * @edit fix "aria-*" attributes check
  */
+import { clickSurface } from '../../dropdown'
 
 export default (
 	args = {
@@ -555,79 +556,83 @@ export default (
 		return scrollData
 	}
 
-	/**
-	 * Checks if a text node is visible.
-	 *
-	 * @param {Text} textNode - The text node to check.
-	 * @returns {boolean} Whether the text node is visible.
-	 */
+	// Visibility checks include transparent ancestors, which can still receive pointer events.
+	// Cache for one extraction only, since a hover can change both visibility and clipping.
+	const painted = new WeakMap()
+	function isPainted(element) {
+		if (painted.has(element)) return painted.get(element)
+		let visible
+		if (typeof element.checkVisibility === 'function') {
+			visible = element.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })
+		} else {
+			const style = getCachedComputedStyle(element)
+			const parent = element.parentElement || element.getRootNode().host
+			visible =
+				style.display !== 'none' &&
+				style.visibility !== 'hidden' &&
+				style.opacity !== '0' &&
+				(!parent || isPainted(parent))
+		}
+		painted.set(element, visible)
+		return visible
+	}
+
+	// Range rectangles include text outside overflow clips. Intersect ancestor clips
+	// once per element, without constraining the root document in full-page mode.
+	const clips = new WeakMap()
+	function overflowClip(element) {
+		if (!element || element === element.ownerDocument.body) return null
+		if (clips.has(element)) return clips.get(element)
+		const parent = element.parentElement || element.getRootNode().host
+		let clip = overflowClip(parent)
+		const style = getCachedComputedStyle(element)
+		const x = style.overflowX && style.overflowX !== 'visible'
+		const y = style.overflowY && style.overflowY !== 'visible'
+		if ((x || y) && style.display !== 'inline') {
+			const box = getCachedBoundingRect(element)
+			clip = {
+				left: Math.max(clip?.left ?? -Infinity, x ? box.left : -Infinity),
+				right: Math.min(clip?.right ?? Infinity, x ? box.right : Infinity),
+				top: Math.max(clip?.top ?? -Infinity, y ? box.top : -Infinity),
+				bottom: Math.min(clip?.bottom ?? Infinity, y ? box.bottom : Infinity),
+			}
+		}
+		clips.set(element, clip)
+		return clip
+	}
+
+	function intersectsClip(rect, clip) {
+		return (
+			clip.right > clip.left &&
+			clip.bottom > clip.top &&
+			rect.right > clip.left &&
+			rect.left < clip.right &&
+			rect.bottom > clip.top &&
+			rect.top < clip.bottom
+		)
+	}
+
 	function isTextNodeVisible(textNode) {
 		try {
-			// Special case: when viewportExpansion is -1, consider all text nodes as visible
-			if (viewportExpansion === -1) {
-				// Still check parent visibility for basic filtering
-				const parentElement = textNode.parentElement
-				if (!parentElement) return false
-
-				try {
-					return parentElement.checkVisibility({
-						checkOpacity: true,
-						checkVisibilityCSS: true,
-					})
-				} catch (e) {
-					// Fallback if checkVisibility is not supported
-					const style = window.getComputedStyle(parentElement)
-					return style.display !== 'none' && style.visibility !== 'hidden' && style.opacity !== '0'
-				}
-			}
-
-			const range = document.createRange()
+			const parent = textNode.parentElement
+			if (!parent || !isPainted(parent)) return false
+			const clip = overflowClip(parent)
+			if (viewportExpansion === -1 && !clip) return true
+			const range = textNode.ownerDocument.createRange()
 			range.selectNodeContents(textNode)
-			const rects = range.getClientRects() // Use getClientRects for Range
-
-			if (!rects || rects.length === 0) {
-				return false
+			for (const rect of range.getClientRects()) {
+				if (rect.width <= 0 || rect.height <= 0) continue
+				if (clip && !intersectsClip(rect, clip)) continue
+				if (
+					viewportExpansion === -1 ||
+					(rect.bottom > -viewportExpansion &&
+						rect.top < window.innerHeight + viewportExpansion &&
+						rect.right > -viewportExpansion &&
+						rect.left < window.innerWidth + viewportExpansion)
+				)
+					return true
 			}
-
-			let isAnyRectVisible = false
-			let isAnyRectInViewport = false
-
-			for (const rect of rects) {
-				// Check size
-				if (rect.width > 0 && rect.height > 0) {
-					isAnyRectVisible = true
-
-					// Viewport check for this rect
-					if (!(
-						rect.bottom < -viewportExpansion ||
-						rect.top > window.innerHeight + viewportExpansion ||
-						rect.right < -viewportExpansion ||
-						rect.left > window.innerWidth + viewportExpansion
-					)) {
-						isAnyRectInViewport = true
-						break // Found a visible rect in viewport, no need to check others
-					}
-				}
-			}
-
-			if (!isAnyRectVisible || !isAnyRectInViewport) {
-				return false
-			}
-
-			// Check parent visibility
-			const parentElement = textNode.parentElement
-			if (!parentElement) return false
-
-			try {
-				return parentElement.checkVisibility({
-					checkOpacity: true,
-					checkVisibilityCSS: true,
-				})
-			} catch (e) {
-				// Fallback if checkVisibility is not supported
-				const style = window.getComputedStyle(parentElement)
-				return style.display !== 'none' && style.visibility !== 'hidden' && style.opacity !== '0'
-			}
+			return false
 		} catch (e) {
 			console.warn('Error checking text node visibility:', e)
 			return false
@@ -963,9 +968,9 @@ export default (
 	 * @param {HTMLElement} element - The element to check.
 	 * @returns {boolean} Whether the element is the topmost element at its position.
 	 */
-	function isTopElement(element) {
+	function isTopElement(element, requireHit = false) {
 		// Special case: when viewportExpansion is -1, consider all elements as "top" elements
-		if (viewportExpansion === -1) {
+		if (viewportExpansion === -1 && !requireHit) {
 			return true
 		}
 
@@ -1002,7 +1007,7 @@ export default (
 		let doc = element.ownerDocument
 
 		// If we're in an iframe, elements are considered top by default
-		if (doc !== window.document) {
+		if (doc !== window.document && !requireHit) {
 			return true
 		}
 
@@ -1032,7 +1037,7 @@ export default (
 				}
 				return false
 			} catch (e) {
-				return true
+				return !requireHit
 			}
 		}
 
@@ -1051,17 +1056,17 @@ export default (
 
 		return checkPoints.some(({ x, y }) => {
 			try {
-				const topEl = document.elementFromPoint(x, y)
+				const topEl = doc.elementFromPoint(x, y)
 				if (!topEl) return false
 
 				let current = topEl
-				while (current && current !== document.documentElement) {
+				while (current && current !== doc.documentElement) {
 					if (current === element) return true
 					current = current.parentElement
 				}
 				return false
 			} catch (e) {
-				return true
+				return !requireHit
 			}
 		})
 	}
@@ -1641,6 +1646,27 @@ export default (
 
 				if (nodeData.isTopElement || isMenuContainer) {
 					nodeData.isInteractive = isInteractiveElement(node)
+					// Full-page reads skip hit testing. Keep offscreen document controls, but
+					// omit values and labels of controls clipped inside a nested pane.
+					if (nodeData.isInteractive && viewportExpansion === -1) {
+						const clip = overflowClip(node.parentElement || node.getRootNode().host)
+						if (clip && !intersectsClip(getCachedBoundingRect(node), clip)) {
+							nodeData.isInteractive = false
+						}
+					}
+					if (nodeData.isInteractive && !isPainted(node)) {
+						// A transparent combobox may have a visible proxy that owns the click.
+						// Other transparent targets are candidates for a hover only.
+						try {
+							const surface = clickSurface(node)
+							if (surface === node || !isPainted(surface)) {
+								if (isTopElement(node, true)) addExtraData(node, { hoverOnly: true })
+								else nodeData.isInteractive = false
+							}
+						} catch {
+							nodeData.isInteractive = false
+						}
+					}
 					// Call the dedicated highlighting function
 					nodeWasHighlighted = handleHighlighting(nodeData, node, parentIframe, isParentHighlighted)
 

@@ -183,8 +183,8 @@ export function EmptyState({
 				},
 				{
 					icon: PanelsTopLeft,
-					label: t('Find pricing across tabs', '在多个标签页查找价格'),
-					prompt: t('Across all tabs find “Pricing”', '在所有标签页查找「价格」'),
+					label: t('Find pricing on this page', '查找当前页的价格入口'),
+					prompt: t('Find “Pricing”', '查找「价格」'),
 				},
 			]
 	return (
@@ -201,8 +201,8 @@ export function EmptyState({
 								`已选 ${selected} 个标签页，可以查找内容、读取正文或打开链接。`
 							)
 						: t(
-								'Describe a task on this page or across several tabs.',
-								'可以操作当前页面，也能同时处理多个标签页。'
+								'Use the current tab or select more pages below.',
+								'默认操作当前标签页，点击左下角可选择更多页面。'
 							)}
 				</p>
 				<div className="mt-6 grid gap-2.5">

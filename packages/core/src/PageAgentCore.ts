@@ -334,6 +334,9 @@ export class PageAgentCore extends EventTarget {
 						output: output,
 					}
 
+					if (actionName === 'done' && this.config.reviewCompletion) {
+						action.input = this.config.reviewCompletion(action.input, this)
+					}
 					this.#emitHistoryChange({
 						type: 'step',
 						stepIndex: step,
@@ -643,9 +646,10 @@ export class PageAgentCore extends EventTarget {
 			if (event.type === 'step') {
 				stepIndex++
 				prompt += `<step_${stepIndex}>\n`
-				prompt += `Evaluation of Previous Step: ${event.reflection.evaluation_previous_goal}\n`
-				prompt += `Memory: ${event.reflection.memory}\n`
-				prompt += `Next Goal: ${event.reflection.next_goal}\n`
+				if (event.reflection.evaluation_previous_goal)
+					prompt += `Evaluation of Previous Step: ${event.reflection.evaluation_previous_goal}\n`
+				if (event.reflection.memory) prompt += `Memory: ${event.reflection.memory}\n`
+				if (event.reflection.next_goal) prompt += `Next Goal: ${event.reflection.next_goal}\n`
 				prompt += `Action Results: ${event.action.output}\n`
 				prompt += `</step_${stepIndex}>\n`
 			} else if (event.type === 'observation') {

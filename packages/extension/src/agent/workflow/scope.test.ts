@@ -173,6 +173,18 @@ describe('workflow sources', () => {
 	})
 	afterEach(() => vi.unstubAllGlobals())
 
+	it.each([active, { ...sites, urls: [alpha.url, beta.url] }])(
+		'only requests the active tab for a $kind workflow',
+		async (scope) => {
+			await sourcesFor(scope, generated)
+			expect(query).toHaveBeenCalledExactlyOnceWith({ currentWindow: true, active: true })
+			query.mockResolvedValue([
+				{ ...alpha, active: true },
+				{ ...beta, active: true },
+			])
+			await expect(sourcesFor(scope, generated)).rejects.toThrow()
+		}
+	)
 	it('limits all-tabs to the current window and excludes generated tabs only while still at their recorded URLs', async () => {
 		expect(await sourcesFor(all, generated)).toEqual([{ tab: alpha }])
 		expect(query).toHaveBeenCalledWith({ currentWindow: true })

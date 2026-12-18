@@ -58,12 +58,25 @@ export async function withClickSettlement<T extends { success: boolean; message:
 		if (deadline !== undefined) schedule(QUIET_MS)
 	}
 
+	let copyControl = false
 	let dialogsBefore: Set<Element> | undefined
 	const observer = fastClicks ? new MutationObserver(onChange) : undefined
 	function observeTarget(event: MouseEvent): void {
 		const path = event.composedPath()
 		if (path.some((node) => node instanceof Element && node.matches(MENU_CHOICE))) {
 			dialogsBefore = visibleDialogs()
+		}
+		// Recognizing a control only enables a local review offer. It does not
+		// establish that the clipboard changed or authorize a clipboard read.
+		const button = path.find(
+			(node): node is HTMLElement =>
+				node instanceof HTMLElement && node.matches('button, [role="button"], [role="menuitem"], a')
+		)
+		if (button) {
+			const label = button.getAttribute('aria-label') || button.title || button.innerText || ''
+			copyControl = /^(?:copy(?:\b|$)|复制|複製|拷贝|コピー|copier\b|copiar\b|kopieren\b)/i.test(
+				label.trim()
+			)
 		}
 		const target = path[0]
 		if (!observer || !(target instanceof Element)) return
@@ -100,6 +113,13 @@ export async function withClickSettlement<T extends { success: boolean; message:
 			schedule(changed ? QUIET_MS : FIRST_CHANGE_MS)
 			await settled
 		}
+		if (copyControl)
+			return {
+				...result,
+				copyControl: true,
+				message:
+					result.message + ' Copy control clicked. No clipboard content was read or verified.',
+			}
 		if (!dialogsBefore) return result
 		// A click dispatch cannot establish the user's intent or the identity of a new dialog.
 		const previous = dialogsBefore

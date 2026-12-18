@@ -6,8 +6,9 @@ import { handlePageControlMessage } from './RemotePageController.background'
 import { initPageController } from './RemotePageController.content'
 import { TabsController } from './TabsController'
 
-const { click, input, show, hide, dispose } = vi.hoisted(() => ({
+const { click, input, show, hide, dispose, hover } = vi.hoisted(() => ({
 	click: vi.fn(),
+	hover: vi.fn(),
 	input: vi.fn(),
 	show: vi.fn(),
 	hide: vi.fn(),
@@ -16,6 +17,7 @@ const { click, input, show, hide, dispose } = vi.hoisted(() => ({
 vi.mock('@page-agent/page-controller', () => ({
 	PageController: class {
 		clickElement = click
+		hoverElement = hover
 		inputText = input
 		initMask() {}
 		showMask = show
@@ -96,6 +98,31 @@ describe('Remote page controller', () => {
 		vi.restoreAllMocks()
 		vi.unstubAllGlobals()
 		document.body.replaceChildren()
+	})
+
+	it('routes hover to the same indexed tab without sending a click', async () => {
+		const send = connectTabs(8)
+		hover.mockResolvedValueOnce(ok)
+		await new RemotePageController(makeTabs(8), true).hoverElement(0)
+		expect(send).toHaveBeenCalledWith(
+			8,
+			expect.objectContaining({ action: 'hover_element', payload: [0] }),
+			{ frameId: 0 }
+		)
+		expect(hover).toHaveBeenCalledWith(0)
+		expect(click).not.toHaveBeenCalled()
+	})
+
+	it('only offers local review after clicking a copy control, invalidating on the next action', async () => {
+		connectTabs(1)
+		const pc = new RemotePageController(makeTabs(1), true)
+		document.querySelector('button')!.setAttribute('aria-label', 'Copy value')
+		const result = pc.clickElement(2)
+		await vi.advanceTimersByTimeAsync(250)
+		expect(await result).toMatchObject({ success: true, copyControl: true })
+		expect(pc.copyRequestedAt).toBeDefined()
+		await pc.inputText(5, 'test')
+		expect(pc.copyRequestedAt).toBeUndefined()
 	})
 
 	it('forwards the choice per action, with no sticky mode on a reused tab or a second tab', async () => {

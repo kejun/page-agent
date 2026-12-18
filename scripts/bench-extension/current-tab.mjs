@@ -18,6 +18,10 @@ const modes = [
 	'noaction',
 	'numeric',
 	'malformed',
+	'forged',
+	'mixed',
+	'hover',
+	'copy',
 ]
 const selected = process.argv[2] ?? 'all'
 assert.ok(selected === 'all' || modes.includes(selected), 'Use all or ' + modes.join(', '))
@@ -29,7 +33,43 @@ const content = manifest.content_scripts[0].js
 const id = 'a'.repeat(32)
 const panelURL = 'https://panel.test/' + manifest.side_panel.default_path
 const workerURL = 'https://panel.test/background.html'
-const answer = '收到更新。'
+const answer = 'RESULT_93CZ'
+const fabricated = 'NEVER_OBSERVED_6820'
+const localOnly = 'LOCAL_CLIPBOARD_76193'
+
+function fixture(mode) {
+	const label = mode === 'copy' ? 'Copy' : '测试按钮'
+	const effect =
+		mode === 'forged'
+			? 'onmouseover="this.style.opacity=0"'
+			: mode === 'hover'
+				? `onmouseenter="document.querySelector('output').textContent='${answer}'"`
+				: ''
+	return `<!doctype html><meta charset=utf-8><title>Task source</title>
+		<p>UNIQUE_ACTIVE_8Z</p><button type="button" aria-label="${label}" ${effect}
+		onclick="window.hits=(window.hits||0)+1;document.querySelector('output').textContent='${answer}'">${label}</button>
+		<output>${mode === 'mixed' ? answer : '初始'}</output>`
+}
+
+// The test profile uses the extension's real IndexedDB session store.
+async function sessions(count) {
+	if (!(await indexedDB.databases()).some((info) => info.name === 'page-agent-ext')) return false
+	const db = await new Promise((resolve, reject) => {
+		const open = indexedDB.open('page-agent-ext')
+		open.onsuccess = () => resolve(open.result)
+		open.onerror = () => reject(open.error)
+	})
+	try {
+		const records = await new Promise((resolve, reject) => {
+			const read = db.transaction('sessions').objectStore('sessions').getAll()
+			read.onsuccess = () => resolve(read.result)
+			read.onerror = () => reject(read.error)
+		})
+		return records.length >= count ? records : false
+	} finally {
+		db.close()
+	}
+}
 
 // Chrome delivers one response from each message, possibly asynchronously.
 function deliver({ message, sender }) {
@@ -50,8 +90,13 @@ function modelReply(mode, prompt, round) {
 	const hit = prompt.match(/\[(\d+)\]\s*<button\b/i)
 	let action
 	if (mode === 'noaction') action = undefined
+	else if (mode === 'forged' && round > 1) action = { done: { text: fabricated, success: true } }
+	else if (mode === 'mixed')
+		action = { done: { text: answer, success: true, evidence: [answer, fabricated] } }
 	else if (mode === 'wait' || !hit) action = { wait: { seconds: 1 } }
-	else if (prompt.includes('RESULT_93CZ')) action = { done: { text: answer, success: true } }
+	else if (prompt.includes(answer))
+		action = { done: { text: answer, success: true, evidence: [answer] } }
+	else if (mode === 'hover') action = { hover_element_by_index: { index: Number(hit[1]) } }
 	else action = { click_element_by_index: { index: mode === 'numeric' ? hit[1] : Number(hit[1]) } }
 	const args = { evaluation_previous_goal: '测试', memory: '测试', next_goal: '下一步', action }
 	const call = {
@@ -100,7 +145,12 @@ async function run(browser, mode) {
 	const settings = {
 		PageAgentExtUserAuthToken: 'fake-only',
 		llmConfig: { baseURL: 'https://llm.test/v1', model: 'fake' },
-		advancedConfig: { maxSteps: 11 },
+		advancedConfig: {
+			maxSteps: 11,
+			fastClicks: ['forged', 'copy', 'hover'].includes(mode),
+			// Simulate upgrading a profile that previously included every open tab.
+			...(mode === 'normal' && { experimentalIncludeAllTabs: true }),
+		},
 	}
 	const errors = [],
 		calls = [],
@@ -109,6 +159,7 @@ async function run(browser, mode) {
 		reads = [],
 		groups = []
 	let connected = mode !== 'missing' && mode !== 'reconnect'
+	let clipboardReads = 0
 	const [bg, main, ui] = await Promise.all([ctx.newPage(), ctx.newPage(), ctx.newPage()])
 	const pages = [bg, main, ui]
 	const runContent = async () => {
@@ -117,15 +168,24 @@ async function run(browser, mode) {
 	}
 	try {
 		ctx.setDefaultTimeout(12000)
+		await ctx.exposeBinding('readTestClipboard', () => {
+			clipboardReads++
+			return localOnly
+		})
+		await ctx.addInitScript(() => {
+			Object.defineProperty(navigator, 'clipboard', {
+				value: { readText: () => window.readTestClipboard() },
+			})
+		})
 		for (const page of pages) page.on('pageerror', (e) => errors.push(String(e)))
 		await ctx.route('**/*', (route) => {
 			const req = route.request(),
 				url = new URL(req.url())
+			if (req.postData()?.includes(localOnly)) errors.push('Clipboard data in network request')
 			if (url.href === current.url)
 				return route.fulfill({
 					contentType: 'text/html; charset=UTF-8',
-					body: `<!doctype html><meta charset=utf-8><title>Task source</title>
-     <p>UNIQUE_ACTIVE_8Z</p><button onclick="window.hits=(window.hits||0)+1;document.querySelector('output').textContent='RESULT_93CZ'">测试按钮</button><output>初始</output>`,
+					body: fixture(mode),
 				})
 			if (url.href === workerURL)
 				return route.fulfill({ contentType: 'text/html', body: '<title>Background host</title>' })
@@ -225,13 +285,22 @@ async function run(browser, mode) {
 		await ui.goto(panelURL)
 		const button = (name) => ui.getByRole('button', { name, exact: true })
 		await button('设置').waitFor()
-		await ui.locator('textarea').fill('请在当前标签页点击「测试按钮」，告诉我结果')
+		await button('当前标签页').waitFor()
+		const instructions = {
+			mixed: '请告诉我页面上显示的值',
+			hover: '请悬停在测试按钮上，告诉我显示的值',
+			copy: '请点击 Copy 按钮，将结果复制到剪贴板',
+		}
+		const task = ui.getByRole('textbox', { name: '任务指令' })
+		await task.fill(instructions[mode] ?? '请在当前标签页点击「测试按钮」，告诉我结果')
 		await button('发送').click()
 		await button('修改指令').waitFor({ timeout: 30000 })
 		const clicks = relays.filter((r) => r.message.action === 'click_element')
 		const hits = await main.evaluate(() => window.hits ?? 0)
 		const stateReads = relays.filter((r) => r.message.action === 'get_browser_state')
 		const transcript = await ui.locator('main').innerText()
+		assert.equal(clipboardReads, 0)
+		if (mode !== 'copy') assert.equal(await button('读取一次剪贴板').count(), 0)
 		assert.deepEqual(errors, [])
 		assert.ok(relays.every((r) => r.viaBackground && r.tabId === current.id))
 		assert.ok(
@@ -258,7 +327,50 @@ async function run(browser, mode) {
 		}
 		if (mode === 'pinned') assert.equal(groups.length, 0)
 		assert.ok(!relays.some((r) => r.message.action === 'get_last_update_time'))
-		if (['normal', 'pinned', 'reconnect', 'numeric', 'malformed'].includes(mode)) {
+		if (mode === 'forged' || mode === 'mixed') {
+			assert.equal(hits, 0)
+			assert.equal(clicks.length, mode === 'forged' ? 1 : 0)
+			assert.equal(calls.length, mode === 'forged' ? 2 : 1)
+			if (mode === 'forged') assert.match(calls[1], /Failed to click element/)
+			else assert.ok(calls[0].includes(answer))
+			assert.ok(!calls.some((call) => call.includes(fabricated)))
+			assert.ok(!transcript.includes('已完成') && !transcript.includes(fabricated))
+			const [record] = await (await ui.waitForFunction(sessions, 1)).jsonValue()
+			const last = record.history.at(-1)
+			assert.equal(last.action.name, 'done')
+			assert.equal(last.action.input.success, false)
+			assert.equal(last.action.input.verification, 'missing')
+			assert.ok(!last.action.input.text.includes(fabricated))
+		} else if (mode === 'copy') {
+			assert.equal(hits, 1)
+			assert.equal(clicks.length, 1)
+			assert.equal(calls.length, 2)
+			const read = button('读取一次剪贴板')
+			await read.evaluate((el) => el.click())
+			assert.equal(clipboardReads, 0)
+			await read.click()
+			await ui.getByText(localOnly, { exact: true }).waitFor()
+			assert.equal(clipboardReads, 1)
+			assert.equal(await task.inputValue(), '')
+			await button('新任务').click()
+			await task.fill('请重新报告当前页面显示的值')
+			await button('发送').click()
+			await button('修改指令').waitFor()
+			assert.equal(calls.length, 3)
+			assert.equal(reads.length, 3)
+			assert.equal(await main.evaluate(() => window.hits), 1)
+			assert.equal(clipboardReads, 1)
+			assert.equal(await read.count(), 0)
+			assert.ok(!(await ui.locator('main').innerText()).includes(localOnly))
+			const records = await (await ui.waitForFunction(sessions, 2)).jsonValue()
+			assert.equal(records.length, 2)
+			const first = records.find((record) => record.task === instructions.copy)
+			const proposal = first.history.at(-1).action.input
+			assert.equal(proposal.verification, 'copy')
+			assert.equal(proposal.success, false)
+			assert.ok(!JSON.stringify([settings, records, relays]).includes(localOnly))
+			assert.deepEqual(errors, [])
+		} else if (['normal', 'pinned', 'reconnect', 'numeric', 'malformed', 'hover'].includes(mode)) {
 			assert.equal(calls.length, mode === 'malformed' ? 3 : 2)
 			if (mode === 'malformed') {
 				assert.equal(calls[0], calls[1])
@@ -268,11 +380,16 @@ async function run(browser, mode) {
 				assert.ok(transcript.includes('JSON'))
 			}
 			assert.equal(reads.length, 2)
-			assert.ok(!calls[0].includes('RESULT_93CZ') && calls.at(-1).includes('RESULT_93CZ'))
-			assert.equal(clicks.length, 1)
-			assert.equal(hits, 1)
-			assert.equal(await main.locator('output').innerText(), 'RESULT_93CZ')
-			assert.ok(transcript.includes(answer))
+			assert.ok(!calls[0].includes(answer) && calls.at(-1).includes(answer))
+			assert.equal(
+				relays.filter((r) => r.message.action === 'hover_element').length,
+				mode === 'hover' ? 1 : 0
+			)
+			assert.equal(clicks.length, mode === 'hover' ? 0 : 1)
+			assert.equal(hits, mode === 'hover' ? 0 : 1)
+			assert.equal(await main.locator('output').innerText(), answer)
+			assert.ok(transcript.includes(answer) && transcript.includes('已完成'))
+			assert.match(transcript, /页面原文见步骤\s*2/)
 		} else {
 			assert.equal(clicks.length, 0)
 			assert.equal(hits, 0)
@@ -291,7 +408,7 @@ async function run(browser, mode) {
 		}
 		console.log('PASS', mode, {
 			modelRequests: calls.length,
-			stateReads: stateReads.length,
+			stateReads: relays.filter((r) => r.message.action === 'get_browser_state').length,
 			injections: injections.length,
 			hits,
 		})

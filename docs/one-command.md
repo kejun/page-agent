@@ -2,6 +2,8 @@
 
 Open the Page Agent side panel, type a request and press **Enter**. Use **Shift+Enter** for a new line. The same box handles ordinary chat and short page tasks. For supported tasks, Page Agent runs the pages concurrently, follows each page’s steps in order and shows a result for each page. No site integration, local daemon, CDP connection or debugger permission is required.
 
+**Current tab** is the default. Ordinary chat starts with the active page and can follow new tabs opened by the task or its pages. To use pages that were already open, click **Current tab**, select the pages and click **Done**. You can also give starting URLs directly in the request.
+
 ## Try it without a model key
 
 Use a separate Chrome profile and public pages. This extension inherits all-sites access from Page Agent. Build with Node 24 and npm 11, or unpack the standalone ZIP.
@@ -13,9 +15,9 @@ PAGE_AGENT_STANDALONE=1 npm run build:ext
 
 In `chrome://extensions`, enable Developer mode and load the extracted folder containing `manifest.json` or `packages/extension/.output/chrome-mv3`. Reload existing web pages. The standalone build is called **Page Agent** and has a separate extension ID. The upstream MCP launcher targets the store ID.
 
-Open the [Python 3.12 docs](https://docs.python.org/3.12/) and [Python 3.13 docs](https://docs.python.org/3.13/) in two unpinned tabs in the same window. Click **Choose tabs**, select both pages and send `Read "Python"`. Check the highlighted excerpts. Use the arrow beside a result to inspect the page.
+Open the [Python 3.12 docs](https://docs.python.org/3.12/) and [Python 3.13 docs](https://docs.python.org/3.13/) in two unpinned tabs in the same window. Click **Current tab**, select both pages, click **Done** and send `Read "Python"`. Check the highlighted excerpts. Use the arrow beside a result to inspect the page.
 
-You can also supply 2–4 starting URLs in the request. Leave the picker empty and send this from an unpinned web tab or a standard Chrome new tab.
+You can also supply 2–4 starting URLs in the request. Keep **Current tab** selected and send this from an unpinned web tab or a standard Chrome new tab.
 
 ```text
 Open https://docs.python.org/3.12/ and https://docs.python.org/3.13/, then open "Tutorial", then read "Using the Python Interpreter"
@@ -29,6 +31,24 @@ On an already open web page, chat can reconnect once if the content script is mi
 
 A model retry in History means another request for the same decision. If the model returns an invalid action, validation prevents that action from reaching the page. A built-in click with an explicit index such as `{"index":"2"}` is normalized locally to `{"index":2}`. Malformed JSON is rejected.
 
+## Interacting with a panel
+
+A scrollable dialog has its own index and remaining distances. The page itself may have no more space below. For example, ask **Scroll inside the open dialog until the next step is visible and read its heading**. The agent can scroll by the remaining CSS pixels. Items are reindexed after every observation.
+
+Both click modes check visibility, disabled controls and the actual pointer target. The agent can hover without pressing. A transparent control marked `data-hover-only` can respond to a JavaScript hover handler. If it remains transparent, the extension stops that interaction. For a CSS-only hover menu, stop the task and move the real pointer over its parent to check the revealed control. The extension does not force hidden controls, attach a debugger or repeat a press to recover a missing result.
+
+## Reading messages
+
+In **Settings → Message font size**, choose 12, 14, 16 or 18 px. Check the live preview and click **Save** to apply it to messages and History. Body text defaults to 14 px with a line height of 1.75 times the font size.
+
+Requests and replies support Markdown, including lists, tables and code. The renderer skips raw HTML and shows image descriptions without loading remote images. Links display the destination host or full URL. Check it before opening a link. **Copy answer** copies the original Markdown when available.
+
+## Checking an answer
+
+Ordinary chat checks proposed results locally against text in this task's most recent observations and supported parallel excerpts. Direct quotations can be traced to a step. A successful click alone does not confirm a business result. After a click, the same text already present in that tab before the click cannot confirm a change. A missing or contradictory quote prevents a verified result. Summaries can be displayed with supporting excerpts and an unverified label. A text match alone cannot establish that a fact is true, up to date or associated with the right record. A paraphrase, reformatting or a previously visible section that has scrolled out of view may fail the check.
+
+For an explicit copy request, the side panel can offer **Read clipboard once** after clicking a recognized copy control. Check the source before relying on the text. The browser can still contain an older value. Read or paste it into the dedicated local review field only if appropriate. This field is separate from the chat composer.
+
 ## Give the agent a goal
 
 | Request                                                                                         | What happens                                                                                                                           |
@@ -36,19 +56,23 @@ A model retry in History means another request for the same decision. If the mod
 | `Click More, choose Details and wait for the dialog`                                            | Ordinary chat handles interactions on the current page, including forms and menus.                                                     |
 | `Find "Pricing"`                                                                                | Locate a control on the current page. If the result offers a link, check it and click **Open selected** within 60 seconds to visit it. |
 | `Read "Refunds"`                                                                                | Read around a literal phrase on the current page or on the tabs you picked.                                                            |
-| `Across all tabs open Pricing, expand FAQ, then read Monthly`                                   | Run the same steps on up to four eligible pages in this window.                                                                        |
-| `在「Docs」标签页打开「Guide」再读取「Install」；在「Store」标签页打开「Pricing」再读取「Pro」` | Assign different steps by exact tab title or hostname.                                                                                 |
-| `在所有标签页帮我查查月费到底是多少`                                                            | An unfamiliar goal may need a configured chat provider to infer steps. The planner cannot see page text, so its guesses can fail.      |
+| `Across all tabs open Pricing, expand FAQ, then read Monthly`                                   | Select up to four pages first. Each selected page runs the same steps.                                                                 |
+| `在「Docs」标签页打开「Guide」再读取「Install」；在「Store」标签页打开「Pricing」再读取「Pro」` | Select Docs and Store first. Each gets its own steps by exact title or hostname.                                                       |
+| `在所有标签页帮我查查月费到底是多少`                                                            | Select the pricing pages first. A configured provider can infer steps for unfamiliar goals, but cannot see page text when planning.    |
 
-**Choose tabs** limits one request to 1–4 unpinned web tabs in the current window. The selection overrides “all tabs” and clears after sending. Clear the picker before naming tabs or supplying starting URLs in the message. If any selected tab closes, changes URL, moves to another window or becomes unavailable, select the pages again. **Run again** and **Edit request** reuse the original manual selection. With no selection, “all tabs” skips unchanged results tracked by this panel. Ambiguous names, duplicate bindings and more than four sources stop the task.
+### Choosing existing tabs
+
+- Select 1–4 unpinned web tabs in the current window. Include the current page if it should take part. “All tabs” means all selected pages. A request that names tabs must identify each selected page exactly once, with a unique title or hostname.
+- If you send an all-tabs or named-tab request without a selection, the side panel keeps your draft and asks you to choose the pages. Ambiguous names or a mismatch with your selection stop the request. To provide starting URLs instead, clear the selection using **Use current tab**.
+- Each selection applies to one request. **Run again** and **Edit request** reuse the original selection. If a selected page closes, changes URL, moves to a different window or becomes unavailable, select the pages again.
 
 A page task supports 1–6 steps. Quote literal labels to preserve punctuation. **Open** automatically follows an existing same-origin link in a fresh background tab. **Find** reveals a control. **Expand** opens a native HTML details element. **Read** ends the sequence with up to 1,200 characters of visible top-level text. The scan covers at most 4,096 text nodes and about 65,536 UTF-16 code units, so it can miss content.
 
-Use ordinary chat for arbitrary clicks, edits, summaries or form filling. Leave **Choose tabs** empty for these requests. Page tasks cannot work inside frames or canvas, pass results between pages or write a final comparison. A failed page task stops without switching to ordinary chat. **The one-request planning limit applies only to page tasks.** Ordinary chat uses its own model loop, permissions and history.
+Use ordinary chat for arbitrary clicks, edits, summaries or form filling. Keep **Current tab** selected for these requests. Page tasks cannot work inside frames or canvas, pass results between pages or write a final comparison. A failed page task stops without switching to ordinary chat. **The one-request planning limit applies only to page tasks.** Ordinary chat uses its own model loop, permissions and history.
 
 ## Where the model calls go
 
-1. [Scope](../packages/extension/src/agent/workflow/scope.ts) binds pages before any model calls. [The runner](../packages/extension/src/agent/workflow/run.ts) deduplicates goals. It looks up exact plans or a safe quoted read variable for the same source URLs, then tries the local Chinese and English parser.
+1. The [side panel](../packages/extension/src/components/Workflow.tsx) checks the user's selection before [binding pages](../packages/extension/src/agent/workflow/scope.ts) or calling a model. The lower-level workflow API retains its explicit `all` and `named` scopes. Callers outside the panel must enforce their own selection policy. [The runner](../packages/extension/src/agent/workflow/run.ts) deduplicates goals. It looks up exact plans or a safe quoted read variable for the same source URLs, then tries the local Chinese and English parser.
 2. On a shared free-form goal, optional [Jev task matching](../packages/extension/src/agent/workflow/recipes.ts) can select from up to 16 previous successful planner instructions. The URL set must match. An allowlist of short public-information phrases and a month/year check restrict candidates. A selected plan must end with a nonempty read. The initial acceptance policy requires probability ≥0.93 and a lead ≥0.80. A miss, provider failure or low score leaves the instruction for the planner. A paraphrase is checked again on the next run to limit propagation of a bad match.
 3. The [planner](../packages/extension/src/agent/workflow/planner.ts) sends all remaining unique goals in **one** JSON-mode chat completion. Every plan is validated before execution. Invalid output stops the run. There is no model retry or final summary request.
 4. Each page proceeds when its own next step is ready. [Navigation](../packages/extension/src/agent/workflow/navigation.ts) subscribes to Chrome events and reconciles tab state. The [content script](../packages/extension/src/agent/parallel/targets.ts) checks a fresh exact match, then a unique matching label, role and destination from a past run. An ambiguous exact label stops there. Old element IDs and old excerpts never drive replay.
@@ -63,7 +87,7 @@ Expand **Run details** to see the steps, how the plan was obtained and the reque
 - **Match saved tasks with Jev** is off by default. Enable it before learning a new planner task to let TypeSafe compare eligible new and past instructions. Changing the key or disabling matching discards these candidates. Clear remembered steps before learning a previously cached task again.
 - **Settings → Advanced → Remembered steps → Clear now** clears reusable records. Plans, prefixes and control hints each hold up to 64 entries and expire after 30 minutes without a refresh. The current result and up to 256 generated tab IDs and URLs can remain in panel memory until the panel closes. Opened tabs and browser history may persist.
 - For unfamiliar page tasks, configure your own OpenAI-compatible chat provider with JSON-object mode. The planner receives unresolved instructions and planning rules. It gets no page content, excerpts or separately bound tab URLs. Sensitive text in your instruction can still be transmitted.
-- Ordinary chat can send tab information and page content to your chat provider and keeps sessions in **History**. **Settings → Advanced → Let chat read multiple tabs** lets your own provider receive excerpts from 2–4 tracked pages. It defaults off. Page tasks work independently of this option. See the [extension privacy notice](../packages/extension/PRIVACY.md).
+- Ordinary chat can send tab information and page content to your chat provider and keeps sessions in **History**. **Settings → Advanced → Let chat read multiple tabs** lets your own provider receive excerpts from 2–4 tracked pages. It defaults off and does not add other existing tabs to chat. Page tasks work independently of this option. See the [extension privacy notice](../packages/extension/PRIVACY.md).
 - An explicit instruction authorizes automatic background navigation. Source tabs stay open. Scrolling and disclosure state can change. Links are checked immediately before use, with heuristic filters for risky URLs. A website can perform side effects on a GET, redirect before detection, or execute scripts in response to an expansion. Use trusted sites. Stop prevents further steps and aborts pending model work. It cannot undo an issued browser action or close tabs that were already opened.
 
 ## Evidence and open questions

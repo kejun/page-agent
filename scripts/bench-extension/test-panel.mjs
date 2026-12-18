@@ -72,7 +72,7 @@ export async function testPanel(panel, dummyKey) {
 	await panel.locator('#language').selectOption('en-US')
 	await button('保存').click()
 	await task.fill('')
-	await button('Choose tabs').click()
+	await button('Current tab').click()
 	await panel.getByRole('checkbox', { name: /Team Alpha/ }).check()
 	await button('Done').click()
 	await button('Find pricing').click()

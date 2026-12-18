@@ -83,10 +83,20 @@ export function normalizeResponse(response: any, tools?: Map<string, PageAgentTo
 	if (recovered && !tools?.has(Object.keys(action)[0])) {
 		throw invalid('Missing AgentOutput.action. Check that the chat model supports tool calls.')
 	}
-	const resolvedArguments = {
+	const resolvedArguments: Record<string, unknown> = {
 		...(recovered ? {} : args),
 		action: tools ? validateAction(action, tools, recovered) : action,
 	}
+	// Some providers use "step" for the top-level reflection. Apply the
+	// alias only after action validation, never inside a tool's arguments.
+	const previousStep = resolvedArguments.evaluation_previous_step
+	if (
+		resolvedArguments.evaluation_previous_goal === undefined &&
+		typeof previousStep === 'string'
+	) {
+		resolvedArguments.evaluation_previous_goal = previousStep
+	}
+	delete resolvedArguments.evaluation_previous_step
 
 	// pack back to standard format
 	return {

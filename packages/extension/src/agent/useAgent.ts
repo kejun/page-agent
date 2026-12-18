@@ -17,6 +17,11 @@ import { resolveLLMConfig } from './constants'
 /** Language preference: undefined means follow system */
 export type LanguagePreference = SupportedLanguage | undefined
 
+export const messageFontSizes = [12, 14, 16, 18] as const
+export function resolveMessageFontSize(value: unknown) {
+	return messageFontSizes.find((size) => size === value) ?? 14
+}
+
 export interface AdvancedConfig {
 	maxSteps?: number
 	systemInstruction?: string
@@ -29,6 +34,7 @@ export interface AdvancedConfig {
 
 export interface ExtConfig extends LLMConfig, AdvancedConfig {
 	language?: LanguagePreference
+	messageFontSize?: (typeof messageFontSizes)[number]
 }
 
 export interface UseAgentResult {
@@ -51,24 +57,34 @@ export function useAgent(): UseAgentResult {
 	const [config, setConfig] = useState<ExtConfig | null>(null)
 
 	useEffect(() => {
-		chrome.storage.local.get(['llmConfig', 'language', 'advancedConfig']).then((result) => {
-			const stored = result.llmConfig as LLMConfig | undefined
-			const llmConfig = resolveLLMConfig(stored)
-			const language = (result.language as SupportedLanguage) || undefined
-			const advancedConfig = (result.advancedConfig as AdvancedConfig) ?? {}
+		chrome.storage.local
+			.get(['llmConfig', 'language', 'advancedConfig', 'messageFontSize'])
+			.then((result) => {
+				const stored = result.llmConfig as LLMConfig | undefined
+				const llmConfig = resolveLLMConfig(stored)
+				const language = (result.language as SupportedLanguage) || undefined
+				const advancedConfig = (result.advancedConfig as AdvancedConfig) ?? {}
 
-			if (llmConfig !== stored) chrome.storage.local.set({ llmConfig })
+				if (llmConfig !== stored) chrome.storage.local.set({ llmConfig })
 
-			setConfig({ ...llmConfig, ...advancedConfig, language })
-		})
+				setConfig({
+					...llmConfig,
+					...advancedConfig,
+					language,
+					messageFontSize: resolveMessageFontSize(result.messageFontSize),
+				})
+			})
 	}, [])
 
 	useEffect(() => {
 		if (!config) return
 
-		const { systemInstruction, ...agentConfig } = config
+		const { systemInstruction, messageFontSize: _messageFontSize, ...agentConfig } = config
 		const agent = new MultiPageAgent({
 			...agentConfig,
+			// Legacy profiles may have all-tabs context enabled. Start with just the current tab.
+			experimentalIncludeAllTabs: false,
+			includeInitialTab: true,
 			instructions: systemInstruction ? { system: systemInstruction } : undefined,
 		})
 		agentRef.current = agent
@@ -118,6 +134,7 @@ export function useAgent(): UseAgentResult {
 	const configure = useCallback(
 		async ({
 			language,
+			messageFontSize: fontSize,
 			maxSteps,
 			systemInstruction,
 			experimentalLlmsTxt,
@@ -142,8 +159,9 @@ export function useAgent(): UseAgentResult {
 				parallelReads,
 				disableNamedToolChoice,
 			}
-			await chrome.storage.local.set({ advancedConfig })
-			setConfig({ ...llmConfig, ...advancedConfig, language })
+			const messageFontSize = resolveMessageFontSize(fontSize)
+			await chrome.storage.local.set({ advancedConfig, messageFontSize })
+			setConfig({ ...llmConfig, ...advancedConfig, language, messageFontSize })
 		},
 		[]
 	)

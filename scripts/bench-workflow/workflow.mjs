@@ -58,7 +58,19 @@ try {
 			await main.getByRole('button', { name: 'Run again', exact: true }).click()
 		} else {
 			await panel.locator('textarea').fill(instruction)
-			await panel.getByRole('button', { name: 'Send', exact: true }).click()
+			const send = panel.getByRole('button', { name: 'Send', exact: true })
+			const current = panel.getByRole('button', { name: 'Current tab', exact: true })
+			if (!rows.length) {
+				await send.click()
+				await panel.getByRole('alert').filter({ hasText: 'Current tab' }).waitFor()
+				assert.equal(await panel.locator('textarea').inputValue(), instruction)
+			}
+			await current.click()
+			for (const name of ['Alpha', 'Beta', 'Gamma']) {
+				await panel.getByRole('checkbox', { name: new RegExp('^' + name + ' ', 'i') }).check()
+			}
+			await panel.getByRole('button', { name: 'Done', exact: true }).click()
+			await send.click()
 		}
 		const section = panel.getByLabel('Task results', { exact: true })
 		await section.waitFor()

@@ -97,8 +97,28 @@ export function useWorkflow(config: ExtConfig | null, jev: JevSettings) {
 /** An explicit tab choice never delegates to an unrestricted agent. */
 export function chosenScope(task: string, tabs: SourceTab[]): Scope | null {
 	const natural = routeWorkflow(task)
-	if (!tabs.length) return natural
-	if (natural?.kind === 'named' || natural?.kind === 'sites') throw new Error('conflict')
+	if (!tabs.length) {
+		if (natural?.kind === 'all' || natural?.kind === 'named') throw new Error('selection-required')
+		return natural
+	}
+	if (natural?.kind === 'sites') throw new Error('conflict')
+	if (natural?.kind === 'named') {
+		// Only resolve names among the manually selected pages. The text cannot
+		// widen scope, and differently ordered per-tab goals retain their targets.
+		const names = natural.names ?? []
+		const ordered = names.map((name) => {
+			const value = name.trim().toLowerCase()
+			const matches = tabs.filter(
+				(tab) =>
+					tab.title.toLowerCase() === value || new URL(tab.url).hostname.toLowerCase() === value
+			)
+			if (matches.length !== 1) throw new Error('conflict')
+			return matches[0]
+		})
+		if (ordered.length !== tabs.length || new Set(ordered).size !== tabs.length)
+			throw new Error('conflict')
+		return { ...natural, kind: 'selected', tabs: ordered }
+	}
 	return { kind: 'selected', tabs, instruction: natural?.instruction ?? task }
 }
 

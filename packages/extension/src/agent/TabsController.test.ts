@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { TabsController } from './TabsController'
+import { handleTabControlMessage } from './TabsController.background'
 
 describe('TabsController initial tab', () => {
 	afterEach(() => vi.unstubAllGlobals())
@@ -15,7 +16,7 @@ describe('TabsController initial tab', () => {
 		const sendMessage = vi.fn(async ({ action }: { action: string }) => {
 			if (action === 'get_active_tab') return { tab: active }
 			if (action === 'get_tab_info') return active
-			if (action === 'get_window_tabs') return { success: true, tabs }
+			if (action === 'get_window_tabs' || action === 'get_task_tabs') return { success: true, tabs }
 			return { success: true, groupId: 42 }
 		})
 		vi.stubGlobal('chrome', {
@@ -75,6 +76,105 @@ describe('TabsController initial tab', () => {
 				payload: { tabIds: [1], windowId: 5 },
 			})
 		)
+	})
+})
+
+describe('TabsController task boundaries', () => {
+	afterEach(() => vi.unstubAllGlobals())
+
+	function setup(pinned = false) {
+		const tab = (id: number, fields: Partial<chrome.tabs.Tab> = {}) =>
+			({
+				id,
+				windowId: 5,
+				title: 'Page ' + id,
+				url: 'https://app.test/' + id,
+				status: 'complete',
+				pinned: false,
+				...fields,
+			}) as chrome.tabs.Tab
+		const tabs = new Map([
+			[1, tab(1, { pinned, active: true })],
+			[2, tab(2, { openerTabId: 1 })],
+			[3, tab(3, { groupId: 42 })],
+		])
+		const listeners = new Set<(created: chrome.tabs.Tab) => void>()
+		const create = (id: number, fields: Partial<chrome.tabs.Tab>) => {
+			const item = tab(id, fields)
+			tabs.set(id, item)
+			for (const listener of listeners) listener(item)
+			return item
+		}
+		const get = vi.fn(async (id: number) => {
+			const row = tabs.get(id)
+			if (!row) throw new Error('Closed')
+			return row
+		})
+		const query = vi.fn(async (filter: chrome.tabs.QueryInfo) =>
+			Array.from(tabs.values()).filter((item) =>
+				Object.entries(filter).every(([k, v]) => item[k as keyof chrome.tabs.Tab] === v)
+			)
+		)
+		const api = {
+			get,
+			query,
+			create: async () => create(9, {}),
+			group: async () => 42,
+			onCreated: {
+				addListener: (listener: (created: chrome.tabs.Tab) => void) => listeners.add(listener),
+				removeListener: (listener: (created: chrome.tabs.Tab) => void) =>
+					listeners.delete(listener),
+			},
+		}
+		vi.stubGlobal('chrome', {
+			windows: { getCurrent: async () => ({ id: 5 }) },
+			runtime: {
+				sendMessage: (message: Parameters<typeof handleTabControlMessage>[0]) =>
+					new Promise((resolve) => handleTabControlMessage(message, {}, resolve)),
+			},
+			tabs: api,
+			tabGroups: { update: async () => {} },
+			storage: { local: { set: vi.fn() } },
+		})
+		return { controller: new TabsController(), query, get, create, tabs, listeners }
+	}
+
+	it.each([true, false])('tracks only this task’s new children (pinned: %s)', async (pinned) => {
+		const { controller, create, query, get, listeners } = setup(pinned)
+		await controller.init('Inspect this tab')
+		create(4, { active: true })
+		create(5, { openerTabId: 2 })
+		create(6, { openerTabId: 1, windowId: 8 })
+		create(7, { openerTabId: 1, pinned: true })
+		await controller.syncTabs()
+		expect(controller.currentTabId).toBe(1)
+		expect(query).toHaveBeenCalledExactlyOnceWith({ active: true, windowId: 5 })
+		expect(get.mock.calls.every(([id]) => id === 1)).toBe(true)
+		await expect(controller.switchToTab(2)).rejects.toThrow()
+		await expect(controller.closeTab(3)).rejects.toThrow()
+		create(8, { openerTabId: 1 })
+		await controller.syncTabs()
+		expect(controller.currentTabId).toBe(8)
+		expect(await controller.summarizeTabs()).not.toContain('Page 2')
+		controller.endTask()
+		expect(listeners.size).toBe(0)
+	})
+	it('keeps explicitly opened tabs, follows group popups and drops moved or closed tabs', async () => {
+		const { controller, create, tabs, listeners } = setup()
+		await controller.init('Open a site')
+		await controller.openNewTab('https://app.test/9')
+		expect(controller.currentTabId).toBe(9)
+		create(10, { groupId: 42 })
+		await controller.syncTabs()
+		expect(controller.currentTabId).toBe(10)
+		tabs.delete(9)
+		tabs.get(10)!.windowId = 6
+		await controller.syncTabs()
+		expect(controller.currentTabId).toBe(1)
+		expect(controller.getTrackedTab(9)).toBeUndefined()
+		expect(controller.getTrackedTab(10)).toBeUndefined()
+		controller.dispose()
+		expect(listeners.size).toBe(0)
 	})
 })
 

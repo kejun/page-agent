@@ -50,6 +50,14 @@ export class TabsController {
 	private tabGroupId: number | null = null
 	private experimentalIncludeAllTabs = false
 	private task: string = ''
+	private readonly createdTabs = new Set<number>()
+	private stopWatching?: () => void
+
+	endTask() {
+		this.stopWatching?.()
+		this.stopWatching = undefined
+		this.createdTabs.clear()
+	}
 
 	async init(task: string, options: TabsInitOptions = {}) {
 		const { includeInitialTab = true, experimentalIncludeAllTabs = false } = options
@@ -59,6 +67,7 @@ export class TabsController {
 			throw new Error('TabsController already disposed')
 		}
 
+		this.endTask()
 		await this.updateCurrentTabId(null)
 
 		this.windowId = null
@@ -122,6 +131,21 @@ export class TabsController {
 			}
 		}
 
+		// An opener or group alone can match an old, unrelated tab. Only consider
+		// tabs created during this task; resolve their live metadata at the next sync.
+		const created = chrome.tabs?.onCreated
+		if (!experimentalIncludeAllTabs && created && !this.disposed) {
+			const onCreated = (tab: chrome.tabs.Tab) => {
+				if (tab.id == null || tab.pinned || tab.windowId !== this.windowId) return
+				if (
+					this.tabs.some((tracked) => tracked.id === tab.openerTabId) ||
+					(this.tabGroupId != null && tab.groupId === this.tabGroupId)
+				)
+					this.createdTabs.add(tab.id)
+			}
+			created.addListener(onCreated)
+			this.stopWatching = () => created.removeListener(onCreated)
+		}
 		await this.updateCurrentTabId(this.currentTabId)
 	}
 
@@ -328,15 +352,25 @@ export class TabsController {
 	async syncTabs(): Promise<void> {
 		if (this.disposed || this.windowId == null) return
 
+		const created = [...this.createdTabs]
 		const result = await sendMessage({
 			type: 'TAB_CONTROL',
-			action: 'get_window_tabs',
-			payload: { windowId: this.windowId },
+			action: this.experimentalIncludeAllTabs ? 'get_window_tabs' : 'get_task_tabs',
+			payload: this.experimentalIncludeAllTabs
+				? { windowId: this.windowId }
+				: {
+						windowId: this.windowId,
+						tabIds: [...new Set([...this.tabs.map((tab) => tab.id), ...created])],
+						// Content scripts cannot observe tabs.onCreated. Only query their task group.
+						groupId: this.stopWatching ? null : this.tabGroupId,
+					},
 		})
 		// sendMessage already logged the failure; keep the stale mirror
-		if (!result?.success) return
+		if (!result?.success || this.disposed) return
 
-		const liveTabs = (result.tabs as chrome.tabs.Tab[]).filter((t) => t.id != null)
+		const liveTabs = (result.tabs as chrome.tabs.Tab[]).filter(
+			(t) => t.id != null && t.windowId === this.windowId
+		)
 		const liveIds = new Set(liveTabs.map((t) => t.id!))
 
 		const closedIds = this.tabs.filter((t) => !liveIds.has(t.id)).map((t) => t.id)
@@ -366,6 +400,10 @@ export class TabsController {
 			}
 		}
 
+		for (const id of created) {
+			if (!liveIds.has(id) || this.tabs.some((tab) => tab.id === id)) this.createdTabs.delete(id)
+		}
+
 		// Follow the page like a user would: focus the newest tab it opened.
 		// If the current tab is gone, fall back to the last tracked one.
 		if (newTabs.length) {
@@ -384,7 +422,9 @@ export class TabsController {
 	private shouldTrack(tab: chrome.tabs.Tab): boolean {
 		// Sync only discovers new tabs. It must not undo an initial exclusion.
 		if (tab.id === this.initialTabId || tab.pinned) return false
-		if (this.tabGroupId != null && tab.groupId === this.tabGroupId) return true
+		if (tab.id != null && this.createdTabs.has(tab.id)) return isContentScriptAllowed(tab.url)
+		if (!this.stopWatching && this.tabGroupId != null && tab.groupId === this.tabGroupId)
+			return true
 		return (
 			this.experimentalIncludeAllTabs &&
 			tab.windowId === this.windowId &&
@@ -394,6 +434,7 @@ export class TabsController {
 
 	dispose() {
 		debug('dispose')
+		this.endTask()
 		this.disposed = true
 	}
 }
@@ -412,6 +453,7 @@ export type TabAction =
 	| 'add_tab_to_group'
 	| 'close_tab'
 	| 'get_tab_title'
+	| 'get_task_tabs'
 	| 'get_window_tabs'
 
 interface TabMeta {

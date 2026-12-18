@@ -27,6 +27,7 @@ const separateAction = [
 	'[tabindex]:not([tabindex="-1"])',
 	'[data-page-agent-not-interactive]',
 	'[aria-disabled="true"]',
+	'[inert]',
 	'.ant-select-selection-item-remove',
 	'.ant-select-clear',
 	rowSelector,
@@ -91,11 +92,10 @@ export function clickSurface(element: HTMLElement): HTMLElement {
 	return selector
 }
 
-export function guardDropdownHit(element: HTMLElement, hit: Element | null): void {
-	if (!hit) throw new Error('Dropdown is no longer visible.')
+export function guardNestedAction(element: HTMLElement, hit: Element): void {
 	const action = hit.closest(separateAction)
 	if (action && action !== element && element.contains(action)) {
-		throw new Error('Menu item contains a separate control. Choose its own index.')
+		throw new Error('Target contains a separate control. Choose its own index.')
 	}
 }
 
@@ -117,7 +117,7 @@ export function dropdownPoint(element: HTMLElement, bounds: DOMRect): ClickPoint
 		if (!label || label.closest('svg, [hidden], [aria-hidden="true"], script, style, template'))
 			continue
 		if (!label.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })) continue
-		guardDropdownHit(element, label)
+		guardNestedAction(element, label)
 		const range = doc.createRange()
 		range.selectNodeContents(text)
 		const rects = Array.from(range.getClientRects())

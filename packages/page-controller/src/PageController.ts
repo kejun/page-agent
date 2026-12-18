@@ -9,6 +9,7 @@
 import {
 	clickElement,
 	getElementByIndex,
+	hoverElement,
 	inputTextElement,
 	scrollHorizontally,
 	scrollVertically,
@@ -27,7 +28,7 @@ import { isAnchorElement } from './utils'
 export interface PageControllerConfig extends dom.DomConfig {
 	/** Enable visual mask overlay during operations (default: false) */
 	enableMask?: boolean
-	/** Skip fixed click delays and require a live, unobstructed target. Caller handles page readiness. */
+	/** Skip fixed click delays. All clicks require a live, unobstructed target. Caller handles page readiness. */
 	fastClicks?: boolean
 }
 
@@ -275,6 +276,26 @@ export class PageController extends EventTarget {
 			return {
 				success: false,
 				message: `❌ Failed to click element: ${error}`,
+			}
+		}
+	}
+
+	/** Hover over an indexed element without pressing, focusing or activating it. */
+	async hoverElement(index: number): Promise<ActionResult> {
+		try {
+			this.assertIndexed()
+			const element = getElementByIndex(this.selectorMap, index)
+			const observed = this.dropdownRows.get(index)
+			if (observed) checkRow(element, observed)
+			await hoverElement(element)
+			return {
+				success: true,
+				message: `✅ Hovered over element (${this.elementTextMap.get(index) ?? index}).`,
+			}
+		} catch (error) {
+			return {
+				success: false,
+				message: `❌ Failed to hover element: ${error}`,
 			}
 		}
 	}

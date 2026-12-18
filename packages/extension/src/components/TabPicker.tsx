@@ -1,4 +1,4 @@
-import { Check, Layers2, Loader2, X } from 'lucide-react'
+import { Check, ChevronDown, Layers2, Loader2, PanelTop, X } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 
 import { MAX_TABS, type SourceTab, listTabs } from '@/agent/parallel/batch'
@@ -50,6 +50,7 @@ export function TabPicker({
 	}, [open])
 	const selected = tabs.length > 0
 	const title = t('Choose tabs', '选择标签页')
+	const current = t('Current tab', '当前标签页')
 	return (
 		<div ref={regionRef} className="min-w-0">
 			<div
@@ -63,7 +64,7 @@ export function TabPicker({
 				<button
 					ref={triggerRef}
 					type="button"
-					aria-label={title}
+					aria-label={selected ? title : current}
 					aria-expanded={open}
 					disabled={disabled}
 					title={selected ? tabs.map((tab) => tab.title).join('\n') : title}
@@ -74,14 +75,22 @@ export function TabPicker({
 						setOpen(!open)
 					}}
 				>
-					<Layers2 className="size-4 shrink-0" />
+					{selected ? (
+						<Layers2 className="size-4 shrink-0" />
+					) : (
+						<PanelTop className="size-4 shrink-0" />
+					)}
 					<span className="truncate">
 						{selected
 							? tabs.length === 1
 								? tabs[0].title
 								: t(`${tabs.length} tabs`, `${tabs.length} 个标签页`)
-							: title}
+							: current}
 					</span>
+					<ChevronDown
+						aria-hidden="true"
+						className={'size-3.5 shrink-0 ' + (open ? 'rotate-180' : '')}
+					/>
 				</button>
 				{selected && (
 					<button
@@ -109,8 +118,8 @@ export function TabPicker({
 					</div>
 					<p className="px-4 pb-3 pt-1 text-xs leading-relaxed text-muted-foreground">
 						{t(
-							'Choose pages to search, read or open links on for this request only.',
-							'仅对本次任务生效，可在所选页面中查找、读取或打开链接。'
+							'Select pages for this request only. Leave the selection empty to use the current tab.',
+							'仅对本次任务生效。留空时使用当前标签页。'
 						)}
 					</p>
 					<div className="min-h-0 overflow-y-auto border-y px-2 py-1.5">
@@ -171,7 +180,7 @@ export function TabPicker({
 							disabled={!selected}
 							onClick={() => change([])}
 						>
-							{t('Clear', '清空')}
+							{t('Use current tab', '恢复当前标签页')}
 						</Button>
 						<Button
 							type="button"

@@ -19,6 +19,12 @@ export interface AgentConfig extends LLMConfig {
 	/** Stop before another inference after this many unchanged observations following wait actions. Off by default. */
 	maxUnchangedWaits?: number
 
+	/** Optionally check a proposed answer before publishing it to history and callers. */
+	reviewCompletion?: (
+		answer: { text: string; success: boolean; evidence?: string[] },
+		agent: PageAgentCore
+	) => { text: string; success: boolean }
+
 	/**
 	 * Custom tools to extend PageAgent capabilities
 	 * @experimental

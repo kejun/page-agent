@@ -1,5 +1,5 @@
 import { ArrowUp, History, Pencil, RotateCcw, Settings, Square, SquarePen } from 'lucide-react'
-import { useEffect, useRef, useState } from 'react'
+import { type CSSProperties, useEffect, useRef, useState } from 'react'
 
 import { useJevSettings } from '@/agent/jevSettings'
 import type { SourceTab } from '@/agent/parallel/batch'
@@ -7,6 +7,8 @@ import { useAgent } from '@/agent/useAgent'
 import { ConfigPanel } from '@/components/ConfigPanel'
 import { HistoryDetail } from '@/components/HistoryDetail'
 import { HistoryList } from '@/components/HistoryList'
+import { LocalCopyReview } from '@/components/LocalCopyReview'
+import { MessageMarkdown } from '@/components/MessageMarkdown'
 import { TabPicker } from '@/components/TabPicker'
 import { WorkflowResults, chosenScope, useWorkflow } from '@/components/Workflow'
 import { ActivityCard, TaskEvents } from '@/components/cards'
@@ -25,7 +27,10 @@ export default function App() {
 	const agent = useAgent()
 	return (
 		<LocaleProvider language={agent.config?.language}>
-			<div className="task-panel">
+			<div
+				className="task-panel"
+				style={{ '--text-message': `${agent.config?.messageFontSize ?? 14}px` } as CSSProperties}
+			>
 				<Panel agent={agent} />
 			</div>
 		</LocaleProvider>
@@ -46,6 +51,13 @@ function Panel({ agent }: { agent: ReturnType<typeof useAgent> }) {
 	const { status, history, activity, currentTask, config, execute, stop, configure } = agent
 	const jev = useJevSettings()
 	const workflow = useWorkflow(config, jev.settings)
+	const latest = history.at(-1)
+	const reviewAt =
+		latest?.type === 'step' &&
+		latest.action.name === 'done' &&
+		latest.action.input?.verification === 'copy'
+			? latest.action.input.requestedAt
+			: undefined
 	const running = starting || status === 'running' || workflow.active
 	const ready = !!config && jev.ready
 	const busy = running || !ready
@@ -94,10 +106,15 @@ function Panel({ agent }: { agent: ReturnType<typeof useAgent> }) {
 			scope = chosenScope(task, selected)
 		} catch {
 			setWarning(
-				t(
-					'Your message names other pages. Remove the tab selection or edit your request.',
-					'指令中已指定其他页面，请移除所选标签页或修改指令。'
-				)
+				selected.length
+					? t(
+							'The requested pages and selected tabs differ. Check the selection or edit your request.',
+							'指令范围与所选标签页不一致，请核对选择或修改指令。'
+						)
+					: t(
+							'To use more open tabs, select them under “Current tab” first.',
+							'要操作其他已打开的页面，请先点击左下角「当前标签页」选择。'
+						)
 			)
 			return
 		}
@@ -201,7 +218,7 @@ function Panel({ agent }: { agent: ReturnType<typeof useAgent> }) {
 					<div className="mx-auto max-w-xl space-y-5 px-4 pt-3 pb-5 text-message wrap-anywhere">
 						<div
 							dir="auto"
-							className="ml-auto w-fit max-w-[93%] whitespace-pre-wrap rounded-2xl rounded-tr-sm bg-brand-50 px-3.5 py-2.5 leading-relaxed text-brand-950 dark:bg-brand-950 dark:text-brand-100"
+							className="ml-auto w-fit max-w-[93%] rounded-2xl rounded-tr-sm bg-brand-50 px-3.5 py-2.5 text-brand-950 dark:bg-brand-950 dark:text-brand-100"
 						>
 							{last.tabs.length > 0 && (
 								<div
@@ -213,7 +230,7 @@ function Panel({ agent }: { agent: ReturnType<typeof useAgent> }) {
 										: t(`${last.tabs.length} selected tabs`, `已选 ${last.tabs.length} 个标签页`)}
 								</div>
 							)}
-							{last.task}
+							<MessageMarkdown text={last.task} />
 						</div>
 						{workflow.progress ? (
 							<WorkflowResults
@@ -225,6 +242,9 @@ function Panel({ agent }: { agent: ReturnType<typeof useAgent> }) {
 						) : (
 							<div className="space-y-3">
 								<TaskEvents history={history} />
+								{!running && status === 'completed' && typeof reviewAt === 'number' && (
+									<LocalCopyReview requestedAt={reviewAt} />
+								)}
 								{activity && <ActivityCard activity={activity} />}
 								{running && !activity && (
 									<p role="status" className="flex gap-2 items-center text-muted-foreground">
@@ -307,7 +327,7 @@ function Panel({ agent }: { agent: ReturnType<typeof useAgent> }) {
 					<div className="mt-1 flex min-w-0 items-center justify-between gap-2">
 						<TabPicker
 							key={busy ? 'busy' : 'ready'}
-							tabs={tabs}
+							tabs={running && last ? last.tabs : tabs}
 							change={(value) => {
 								setTabs(value)
 								setWarning('')

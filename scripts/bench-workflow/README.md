@@ -14,11 +14,17 @@ CHROMIUM_PATH=/usr/bin/chromium node scripts/bench-workflow/workflow.mjs
 
 If Playwright is unavailable, install it in a separate temporary directory with `npm install --prefix "$TEMP_DIR" --no-save --package-lock=false playwright@1.62.1` and set `NODE_PATH="$TEMP_DIR/node_modules"` when running the script. Optionally specify a different compiled MV3 directory as the first argument. Set `SCREENSHOT_DIR` to capture the panel after each trial. The script exits nonzero if any assertion fails.
 
+## Choosing sources
+
+The composer starts on **Current tab**. The first trial sends an “all tabs” instruction with no selection and checks that the panel prompts for a selection without losing the draft. The test then clicks **Current tab**, selects Alpha, Beta and Gamma, clicks **Done** and resends. Each fresh submission selects those three tabs again. **Run again** restores the previous selection.
+
+The first completed trial checks the default 14 px font on the request and all three excerpts. Every trial checks that expanding **Run details** keeps the message stream within the panel width.
+
 ## Expected model requests
 
 The first prompt is `在所有标签页依次打开「Pricing」，再展开「FAQ」，然后读取「Monthly」`. The second is `在所有标签页帮我查查月费到底是多少`. The third rephrases the second as `在所有标签页每月收费多少`. The test configures a synthetic chat provider and TypeSafe key in **Settings** before sending any prompt. It verifies that **Jev acceleration** is on by default, that reopening Settings preserves the key and that only `chrome.storage.local.jevSettings.apiKey` stores it. The harness rejects copies in other extension settings, localStorage or sessionStorage.
 
-Matching previous tasks with Jev is a separate opt-in. Just before sending the second prompt, the test verifies that **Settings → Match saved tasks with Jev** is unchecked, then checks it. This allows the extension to send the new goal and eligible past goal text to Jev. For both paraphrase trials, the mock picks the previous goal `帮我查查月费到底是多少` with probability 0.96 and assigns 0.04 to `none`. The plan replay and repeated paraphrase use **Run again** with an empty composer. The other trials submit the instruction directly. Each trial checks the request above the visible results with **Run details** collapsed, then expands that section to verify request counts. Both paraphrase trials must show **Jev plan match** in the expanded details. The **Reused** counter stays at zero because it counts reused control hints.
+Matching previous tasks with Jev is a separate opt-in. Just before sending the second prompt, the test verifies that **Settings → Match saved tasks with Jev** is unchecked, then checks it. This allows the extension to send the new goal and eligible past goal text to Jev. For both paraphrase trials, the mock picks the previous goal `帮我查查月费到底是多少` with probability 0.96 and assigns 0.04 to `none`. The plan replay and repeated paraphrase use **Run again** with an empty composer. The other trials submit the instruction after selecting the three source tabs. Each trial checks the request above the visible results with **Run details** collapsed, then expands that section to verify request counts. Both paraphrase trials must show **Jev plan match** in the expanded details. The **Reused** counter measures validated control hints. It reads 1 when the local replay reuses the Costs match and 0 on the other trials, including saved-plan matches.
 
 | Scenario          | Prompt | Planner requests | Jev requests | Expected behavior                                                                               |
 | ----------------- | ------ | ---------------: | -----------: | ----------------------------------------------------------------------------------------------- |

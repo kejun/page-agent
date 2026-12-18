@@ -16,7 +16,12 @@ import { useEffect, useState } from 'react'
 import { isTestingEndpoint } from '@/agent/constants'
 import { type JevSettings, normalizeJevSettings } from '@/agent/jevSettings'
 import { supportsParallelReads } from '@/agent/parallel/readTabs'
-import type { ExtConfig, LanguagePreference } from '@/agent/useAgent'
+import {
+	type ExtConfig,
+	type LanguagePreference,
+	messageFontSizes,
+	resolveMessageFontSize,
+} from '@/agent/useAgent'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Switch } from '@/components/ui/switch'
@@ -428,6 +433,38 @@ export function ConfigPanel({ config, jev, jevError, onSave, onClose, onClear }:
 							<option value="zh-CN">中文</option>
 						</select>
 					</div>
+					<div className="space-y-2.5 border-b py-4">
+						<div className="flex items-center justify-between gap-3">
+							<label className="text-[13px] font-medium" htmlFor="message-font-size">
+								{t('Message font size', '消息字号')}
+							</label>
+							<select
+								id="message-font-size"
+								aria-describedby="message-font-preview"
+								className="rounded-lg border bg-card px-2 py-1.5 text-[13px]"
+								value={draft.messageFontSize ?? 14}
+								onChange={(e) =>
+									patch({ messageFontSize: resolveMessageFontSize(Number(e.target.value)) })
+								}
+							>
+								{messageFontSizes.map((size) => (
+									<option key={size} value={size}>
+										{size} px
+									</option>
+								))}
+							</select>
+						</div>
+						<p
+							id="message-font-preview"
+							className="rounded-lg bg-muted px-3 py-2 text-message wrap-anywhere"
+							style={{ fontSize: draft.messageFontSize }}
+						>
+							{t(
+								'Preview your messages and replies at this size.',
+								'预览聊天消息和历史记录的显示效果。'
+							)}
+						</p>
+					</div>
 					<button
 						type="button"
 						onClick={() => setAdvanced(!advanced)}
@@ -502,11 +539,6 @@ export function ConfigPanel({ config, jev, jevError, onSave, onClose, onClear }:
 								label={t('Read llms.txt', '读取 llms.txt')}
 								checked={!!draft.experimentalLlmsTxt}
 								onChange={(experimentalLlmsTxt) => patch({ experimentalLlmsTxt })}
-							/>
-							<Option
-								label={t('Include all tabs in chat context', '在聊天上下文中包含所有标签页')}
-								checked={!!draft.experimentalIncludeAllTabs}
-								onChange={(experimentalIncludeAllTabs) => patch({ experimentalIncludeAllTabs })}
 							/>
 							<div className="flex items-center justify-between gap-3 text-[13px]">
 								<span>{t('Remembered steps', '已记住的操作步骤')}</span>
